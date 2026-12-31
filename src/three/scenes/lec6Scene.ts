@@ -2,17 +2,16 @@ import * as THREE from 'three';
 import type { SceneBuilder } from '../../components/ThreeViewport';
 import {
   clearGroup,
-  createClearcoatMaterial,
+  createCleanMaterial,
   createLine,
   createStudioFloor,
   createTextTileTexture,
 } from '../sceneUtils';
 import { createBrushedMetalPBR, createForensicPhotoPBR } from '../pbrTextures';
-import { createVolumetricCone } from '../volumetricLight';
 import { DEFAULT_SIFT_CUBE, solveSIFTExtrema } from '../../math/forensicsMath';
 
 export const buildLec6Scene: SceneBuilder = (scene, camera, controls, initialParams) => {
-  scene.add(createStudioFloor(14, { volumetricColor: 0xa78bfa }));
+  scene.add(createStudioFloor(12));
   const root = new THREE.Group();
   scene.add(root);
 
@@ -54,50 +53,24 @@ export const buildLec6Scene: SceneBuilder = (scene, camera, controls, initialPar
     const octaveScales = [2.6, 1.9, 1.35, 0.95];
     let yBase = 0.45;
 
-    // Volumetric beam illuminating DoG octave tower
-    const beam = createVolumetricCone({
-      height: 7.4,
-      topRadius: 0.45,
-      bottomRadius: 2.1,
-      color: 0xf59e0b,
-      opacity: 0.1,
-    });
-    beam.position.set(1.95, 3.7, 0);
-    root.add(beam);
-
     octaveScales.forEach((sz, oct) => {
       const gap = 0.14 + explode * 0.24;
       for (let s = 0; s < 5; s++) {
-        const y = yBase + s * gap;
         const plane = new THREE.Mesh(
           new THREE.BoxGeometry(sz, 0.04, sz * 0.65),
-          createClearcoatMaterial(0xffffff, {
-            map: s >= 2 ? blurTex : origTex,
-            opacity: 0.92 - s * 0.08,
-            roughness: 0.2,
-          })
+          createCleanMaterial(0xffffff, { map: s >= 2 ? blurTex : origTex, opacity: 0.92 - s * 0.08 })
         );
-        plane.position.set(-1.95, y, 0);
+        plane.position.set(-1.95, yBase + s * gap, 0);
         root.add(plane);
       }
 
       for (let d = 0; d < 4; d++) {
-        const y = yBase + (d + 0.5) * gap;
         const isFocus = oct === 1 && d === 1;
-        const dogColor = isFocus ? 0xf59e0b : 0x38bdf8;
         const dog = new THREE.Mesh(
           new THREE.BoxGeometry(sz, 0.036, sz * 0.65),
-          new THREE.MeshPhysicalMaterial({
-            color: dogColor,
-            emissive: dogColor,
-            emissiveIntensity: isFocus ? 1.45 : 0.25,
-            transparent: true,
-            opacity: 0.54,
-            clearcoat: 1.0,
-            roughness: 0.08,
-          })
+          createCleanMaterial(isFocus ? 0xf59e0b : 0x38bdf8, { opacity: isFocus ? 0.85 : 0.48 })
         );
-        dog.position.set(1.95, y, 0);
+        dog.position.set(1.95, yBase + (d + 0.5) * gap, 0);
         root.add(dog);
       }
 
@@ -123,20 +96,14 @@ export const buildLec6Scene: SceneBuilder = (scene, camera, controls, initialPar
     clearGroup(root);
     const cube = (params.siftCube as number[][][] | undefined) ?? DEFAULT_SIFT_CUBE;
     const res = solveSIFTExtrema(cube);
-
     const spacing = 1.15;
     const centerPos = new THREE.Vector3(0, 1.75, 0);
 
     for (let s = 0; s < 3; s++) {
       const y = 0.6 + s * spacing;
       const slice = new THREE.Mesh(
-        new THREE.BoxGeometry(3.25, 0.03, 3.25),
-        new THREE.MeshPhysicalMaterial({
-          color: s === 1 ? 0xf59e0b : 0x38bdf8,
-          transparent: true,
-          opacity: 0.14,
-          clearcoat: 1.0,
-        })
+        new THREE.BoxGeometry(3.25, 0.025, 3.25),
+        new THREE.MeshBasicMaterial({ color: s === 1 ? 0xf59e0b : 0x38bdf8, transparent: true, opacity: 0.14 })
       );
       slice.position.set(0, y, 0);
       root.add(slice);
@@ -147,24 +114,20 @@ export const buildLec6Scene: SceneBuilder = (scene, camera, controls, initialPar
           const isCenter = s === 1 && r === 1 && c === 1;
           const x = (c - 1) * spacing;
           const z = (r - 1) * spacing;
-
           const color = isCenter ? (res.isExtrema ? 0x10b981 : 0xf43f5e) : val >= res.centerValue ? 0xf43f5e : 0x38bdf8;
           const bg = isCenter ? (res.isExtrema ? '#064e3b' : '#4c0519') : val >= res.centerValue ? '#4c0519' : '#083344';
 
           const voxel = new THREE.Mesh(
             new THREE.BoxGeometry(isCenter ? 0.56 : 0.42, isCenter ? 0.56 : 0.42, isCenter ? 0.56 : 0.42),
-            createClearcoatMaterial(0xffffff, {
-              map: createTextTileTexture(String(val), bg, '#f8fafc', `#${color.toString(16).padStart(6, '0')}`, 112),
-              emissive: isCenter ? color : 0x000000,
-              emissiveIntensity: isCenter ? 1.45 : 0,
-              roughness: 0.16,
+            createCleanMaterial(0xffffff, {
+              map: createTextTileTexture(String(val), bg, '#f8fafc', `#${color.toString(16).padStart(6, '0')}`, 110),
             })
           );
           voxel.position.set(x, y, z);
           root.add(voxel);
 
           if (!isCenter) {
-            root.add(createLine(centerPos, new THREE.Vector3(x, y, z), val >= res.centerValue ? 0xf43f5e : 0x38bdf8, false, 0.5));
+            root.add(createLine(centerPos, new THREE.Vector3(x, y, z), val >= res.centerValue ? 0xf43f5e : 0x38bdf8, false, 0.45));
           }
         }
       }
@@ -178,15 +141,7 @@ export const buildLec6Scene: SceneBuilder = (scene, camera, controls, initialPar
     const spacing = 1.18;
     const offset = 1.5 * spacing;
 
-    // Single procedural InstancedMesh rendering ALL 128 orientation histogram bars (16 × 8)
-    const spokeGeo = new THREE.BoxGeometry(0.11, 1, 0.11);
-    const spokeMat = new THREE.MeshPhysicalMaterial({
-      color: 0xffffff,
-      roughness: 0.18,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.08,
-    });
-    const spokes = new THREE.InstancedMesh(spokeGeo, spokeMat, 128);
+    const spokes = new THREE.InstancedMesh(new THREE.BoxGeometry(0.11, 1, 0.11), createCleanMaterial(0xffffff), 128);
     const dummy = new THREE.Object3D();
     const col = new THREE.Color();
     let si = 0;
@@ -198,19 +153,14 @@ export const buildLec6Scene: SceneBuilder = (scene, camera, controls, initialPar
         const cx = bc * spacing - offset;
         const cz = br * spacing - offset;
 
-        // Directly clickable brushed-metal 4×4 sub-block pad
         const pad = new THREE.Mesh(
           new THREE.BoxGeometry(1.04, 0.16, 1.04),
           new THREE.MeshStandardMaterial({
             map: metal.map,
             roughnessMap: metal.roughnessMap,
-            bumpMap: metal.bumpMap,
-            bumpScale: 0.015,
             color: isSel ? 0x38bdf8 : 0x94a3b8,
-            emissive: isSel ? 0x0284c7 : 0x000000,
-            emissiveIntensity: isSel ? 0.55 : 0,
-            metalness: 0.72,
-            roughness: 0.3,
+            metalness: 0.4,
+            roughness: 0.5,
           })
         );
         pad.position.set(cx, 0.08, cz);
@@ -235,38 +185,24 @@ export const buildLec6Scene: SceneBuilder = (scene, camera, controls, initialPar
     if (spokes.instanceColor) spokes.instanceColor.needsUpdate = true;
     root.add(spokes);
 
-    const pin = new THREE.Mesh(
-      new THREE.SphereGeometry(0.16, 20, 20),
-      new THREE.MeshStandardMaterial({ color: 0xf43f5e, emissive: 0xf43f5e, emissiveIntensity: 2.0 })
-    );
-    pin.position.set(0, 0.34, 0);
+    const pin = new THREE.Mesh(new THREE.SphereGeometry(0.15, 14, 14), new THREE.MeshBasicMaterial({ color: 0xf43f5e }));
+    pin.position.set(0, 0.32, 0);
     root.add(pin);
   };
 
   const buildAttacks = (params: Record<string, unknown>) => {
     clearGroup(root);
     const attack = String(params.cmfAttack ?? 'geometric');
-
     const origPhoto = createForensicPhotoPBR('original');
     const dstPhoto =
-      attack === 'post'
-        ? createForensicPhotoPBR('blurred')
-        : attack === 'hybrid'
-        ? createForensicPhotoPBR('noisy')
-        : origPhoto;
+      attack === 'post' ? createForensicPhotoPBR('blurred') : attack === 'hybrid' ? createForensicPhotoPBR('noisy') : origPhoto;
 
-    const src = new THREE.Mesh(
-      new THREE.BoxGeometry(1.75, 2.1, 0.2),
-      createClearcoatMaterial(0xffffff, { map: origPhoto.map, roughness: 0.22 })
-    );
+    const src = new THREE.Mesh(new THREE.BoxGeometry(1.75, 2.1, 0.2), createCleanMaterial(0xffffff, { map: origPhoto.map }));
     src.position.set(-1.9, 1.5, 0);
     root.add(src);
 
     const makeDst = (x: number, y: number, color: number, rotZ = 0, scale = 1, rotY = 0) => {
-      const m = new THREE.Mesh(
-        new THREE.BoxGeometry(1.75 * scale, 2.1 * scale, 0.2),
-        createClearcoatMaterial(color, { map: dstPhoto.map, roughness: 0.22 })
-      );
+      const m = new THREE.Mesh(new THREE.BoxGeometry(1.75 * scale, 2.1 * scale, 0.2), createCleanMaterial(color, { map: dstPhoto.map }));
       m.position.set(x, y, attack === 'deform' ? 0.35 : 0);
       m.rotation.set(0, rotY, rotZ);
       root.add(m);

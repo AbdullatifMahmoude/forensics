@@ -1,16 +1,14 @@
 import * as THREE from 'three';
-import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import type { SceneBuilder } from '../../components/ThreeViewport';
 import {
   clearGroup,
   createCheckerTexture,
-  createClearcoatMaterial,
+  createCleanMaterial,
   createLine,
   createStudioFloor,
   createTextTileTexture,
 } from '../sceneUtils';
 import { createBrushedMetalPBR, createWoodCratePBR } from '../pbrTextures';
-import { createVolumetricBeam } from '../volumetricLight';
 import {
   LEC7_ZIGZAG_MATRIX,
   LENA_DCT_F,
@@ -21,7 +19,7 @@ import {
 } from '../../math/forensicsMath';
 
 export const buildLec7Scene: SceneBuilder = (scene, camera, controls, initialParams) => {
-  scene.add(createStudioFloor(16, { volumetricColor: 0xfde68a, includeCone: false }));
+  scene.add(createStudioFloor(12));
   const root = new THREE.Group();
   scene.add(root);
 
@@ -65,19 +63,13 @@ export const buildLec7Scene: SceneBuilder = (scene, camera, controls, initialPar
 
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(6.8, 6.8),
-      new THREE.MeshPhysicalMaterial({ map: checker, roughness: 0.35, clearcoat: 0.65 })
+      new THREE.MeshStandardMaterial({ map: checker, roughness: 0.72 })
     );
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = 0.02;
     root.add(floor);
 
-    const crateMat = new THREE.MeshStandardMaterial({
-      map: wood.map,
-      roughnessMap: wood.roughnessMap,
-      bumpMap: wood.bumpMap,
-      bumpScale: 0.03,
-      roughness: 0.72,
-    });
+    const crateMat = new THREE.MeshStandardMaterial({ map: wood.map, roughnessMap: wood.roughnessMap, bumpMap: wood.bumpMap, bumpScale: 0.02, roughness: 0.75 });
     const c1 = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.95, 0.95), crateMat);
     c1.position.set(-1.3, 0.49, 0.7);
     const c2 = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.95, 0.95), crateMat);
@@ -98,23 +90,12 @@ export const buildLec7Scene: SceneBuilder = (scene, camera, controls, initialPar
     root.add(createLine(vp1, ortho, tampered ? 0xf43f5e : 0x38bdf8, true));
     root.add(createLine(vp2, ortho, tampered ? 0xf43f5e : 0x38bdf8, true));
 
-    const trueCenter = new THREE.Mesh(
-      new THREE.RingGeometry(0.22, 0.34, 32),
-      new THREE.MeshBasicMaterial({ color: 0x10b981, side: THREE.DoubleSide })
-    );
+    const trueCenter = new THREE.Mesh(new THREE.RingGeometry(0.22, 0.34, 24), new THREE.MeshBasicMaterial({ color: 0x10b981, side: THREE.DoubleSide }));
     trueCenter.rotation.x = -Math.PI / 2;
     trueCenter.position.set(0, 0.07, -0.15);
     root.add(trueCenter);
 
-    // HDR blooming Orthocenter dot (Principal Point)
-    const orthoDot = new THREE.Mesh(
-      new THREE.SphereGeometry(0.2, 24, 24),
-      new THREE.MeshStandardMaterial({
-        color: tampered ? 0xf43f5e : 0xfbbf24,
-        emissive: tampered ? 0xf43f5e : 0xfbbf24,
-        emissiveIntensity: 2.2,
-      })
-    );
+    const orthoDot = new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 16), new THREE.MeshBasicMaterial({ color: tampered ? 0xf43f5e : 0xfbbf24 }));
     orthoDot.position.copy(ortho);
     root.add(orthoDot);
   };
@@ -125,73 +106,42 @@ export const buildLec7Scene: SceneBuilder = (scene, camera, controls, initialPar
     const wood = createWoodCratePBR();
     const metal = createBrushedMetalPBR('#2a3242', '#526078', 71);
 
-    // REAL-TIME Planar Reflector Mirror framed in brushed anodized aluminum!
-    const mirrorPlane = new Reflector(new THREE.PlaneGeometry(5.6, 2.7), {
-      clipBias: 0.003,
-      textureWidth: 512,
-      textureHeight: 512,
-      color: 0xbdd7f5,
-    });
-    mirrorPlane.position.set(0, 1.4, -0.18);
-    root.add(mirrorPlane);
+    // Lightweight translucent tinted mirror glass (zero secondary render pass!)
+    const mirror = new THREE.Mesh(
+      new THREE.PlaneGeometry(5.6, 2.7),
+      createCleanMaterial(0x93c5fd, { opacity: 0.28, roughness: 0.25, metalness: 0.35 })
+    );
+    mirror.position.set(0, 1.4, -0.18);
+    root.add(mirror);
 
     const frame = new THREE.Mesh(
-      new THREE.BoxGeometry(5.9, 2.98, 0.16),
-      new THREE.MeshStandardMaterial({
-        map: metal.map,
-        roughnessMap: metal.roughnessMap,
-        bumpMap: metal.bumpMap,
-        bumpScale: 0.02,
-        metalness: 0.85,
-        roughness: 0.28,
-      })
+      new THREE.BoxGeometry(5.85, 2.95, 0.1),
+      new THREE.MeshStandardMaterial({ map: metal.map, roughnessMap: metal.roughnessMap, metalness: 0.45, roughness: 0.5 })
     );
-    frame.position.set(0, 1.4, -0.28);
+    frame.position.set(0, 1.4, -0.25);
     root.add(frame);
 
-    const crateMat = new THREE.MeshStandardMaterial({
-      map: wood.map,
-      roughnessMap: wood.roughnessMap,
-      bumpMap: wood.bumpMap,
-      bumpScale: 0.03,
-      roughness: 0.72,
-    });
+    const crateMat = new THREE.MeshStandardMaterial({ map: wood.map, roughnessMap: wood.roughnessMap, roughness: 0.75 });
+    const refMat = new THREE.MeshStandardMaterial({ map: wood.map, transparent: true, opacity: 0.5, roughness: 0.75 });
 
     const real1 = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.9), crateMat);
     real1.position.set(-1.35, 0.46, 1.45);
+    const refl1 = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.9), refMat);
+    refl1.position.set(-1.35, 0.46, -1.8);
+
     const real2 = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.9), crateMat);
     real2.position.set(1.25, 0.46, 1.45);
-    root.add(real1, real2);
-
-    // Tampered virtual ghost crate demonstrating misaligned reflection cue
-    if (tampered) {
-      const ghost = new THREE.Mesh(
-        new THREE.BoxGeometry(0.9, 0.9, 0.9),
-        new THREE.MeshStandardMaterial({
-          map: wood.map,
-          color: 0xfda4af,
-          transparent: true,
-          opacity: 0.7,
-        })
-      );
-      ghost.position.set(2.25, 0.46, 0.45);
-      root.add(ghost);
-    }
+    const refl2 = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.9), refMat);
+    refl2.position.set(tampered ? 2.15 : 1.25, 0.46, -1.8);
+    root.add(real1, refl1, real2, refl2);
 
     const converge = new THREE.Vector3(0, 2.7, -4.4);
     root.add(createLine(new THREE.Vector3(-1.35, 0.92, 1.45), converge, 0xfbbf24));
-    root.add(
-      createLine(
-        new THREE.Vector3(1.25, 0.92, 1.45),
-        tampered ? new THREE.Vector3(2.9, 2.6, -4.4) : converge,
-        tampered ? 0xf43f5e : 0xfbbf24
-      )
-    );
+    root.add(createLine(new THREE.Vector3(1.25, 0.92, 1.45), tampered ? new THREE.Vector3(2.9, 2.6, -4.4) : converge, tampered ? 0xf43f5e : 0xfbbf24));
+    root.add(createLine(new THREE.Vector3(-1.35, 0.92, -1.8), converge, 0x38bdf8, true));
+    root.add(createLine(refl2.position.clone().add(new THREE.Vector3(0, 0.46, 0)), converge, tampered ? 0xf43f5e : 0x38bdf8, true));
 
-    const vpDot = new THREE.Mesh(
-      new THREE.SphereGeometry(0.18, 20, 20),
-      new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xfbbf24, emissiveIntensity: 2.2 })
-    );
+    const vpDot = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 14), new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
     vpDot.position.copy(converge);
     root.add(vpDot);
   };
@@ -203,52 +153,32 @@ export const buildLec7Scene: SceneBuilder = (scene, camera, controls, initialPar
     const sunPos = new THREE.Vector3(Math.sin(sunAz) * 4.4, 3.65, Math.cos(sunAz) * 3.2 - 1.5);
     const metal = createBrushedMetalPBR('#273142', '#4c5b75', 83);
 
-    const sunOrb = new THREE.Mesh(
-      new THREE.SphereGeometry(0.32, 28, 28),
-      new THREE.MeshStandardMaterial({ color: 0xfffbeb, emissive: 0xfde047, emissiveIntensity: 2.5 })
-    );
+    const sunOrb = new THREE.Mesh(new THREE.SphereGeometry(0.3, 18, 18), new THREE.MeshBasicMaterial({ color: 0xfde047 }));
     sunOrb.position.copy(sunPos);
     root.add(sunOrb);
 
-    // Volumetric sunlight beam flooding across pillars
-    root.add(createVolumetricBeam(sunPos, new THREE.Vector3(0, 0.1, 0.6), 0.35, 3.2, 0xfef08a, 0.13));
-
     const addPillar = (x: number, z: number, height: number, isFake: boolean) => {
       const p = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.24, 0.28, height, 24),
-        new THREE.MeshStandardMaterial({
-          map: metal.map,
-          roughnessMap: metal.roughnessMap,
-          bumpMap: metal.bumpMap,
-          bumpScale: 0.015,
-          color: isFake ? 0xf43f5e : 0xcbd5e1,
-          metalness: 0.65,
-          roughness: 0.3,
-        })
+        new THREE.CylinderGeometry(0.24, 0.28, height, 18),
+        new THREE.MeshStandardMaterial({ map: metal.map, roughnessMap: metal.roughnessMap, color: isFake ? 0xf43f5e : 0xcbd5e1, roughness: 0.45 })
       );
       p.position.set(x, height / 2, z);
       root.add(p);
 
-      const dir = isFake
-        ? new THREE.Vector3(0.95, 0, -0.4).normalize()
-        : new THREE.Vector3(x - sunPos.x, 0, z - sunPos.z).normalize();
+      const dir = isFake ? new THREE.Vector3(0.95, 0, -0.4).normalize() : new THREE.Vector3(x - sunPos.x, 0, z - sunPos.z).normalize();
       const shadowLen = height * 1.15;
       const tip = new THREE.Vector3(x + dir.x * shadowLen, 0.04, z + dir.z * shadowLen);
 
-      const shadow = new THREE.Mesh(
-        new THREE.BoxGeometry(0.34, 0.02, shadowLen),
-        new THREE.MeshBasicMaterial({ color: 0x020617, transparent: true, opacity: 0.8 })
-      );
+      const shadow = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.02, shadowLen), new THREE.MeshBasicMaterial({ color: 0x020617, transparent: true, opacity: 0.78 }));
       shadow.position.set(x + dir.x * (shadowLen / 2), 0.02, z + dir.z * (shadowLen / 2));
       shadow.rotation.y = Math.atan2(dir.x, dir.z);
       root.add(shadow);
 
       root.add(createLine(tip, new THREE.Vector3(x, height, z), isFake ? 0xf43f5e : 0xfbbf24));
       if (!isFake) {
-        root.add(createLine(new THREE.Vector3(x, height, z), sunPos, 0xfbbf24, true, 0.72));
+        root.add(createLine(new THREE.Vector3(x, height, z), sunPos, 0xfbbf24, true, 0.75));
       } else {
-        const fakeEnd = new THREE.Vector3(x - dir.x * 3.8, height + 1.8, z - dir.z * 3.8);
-        root.add(createLine(new THREE.Vector3(x, height, z), fakeEnd, 0xf43f5e, true, 0.92));
+        root.add(createLine(new THREE.Vector3(x, height, z), new THREE.Vector3(x - dir.x * 3.8, height + 1.8, z - dir.z * 3.8), 0xf43f5e, true, 0.9));
       }
     };
 
@@ -270,22 +200,9 @@ export const buildLec7Scene: SceneBuilder = (scene, camera, controls, initialPar
     const half = 3.5 * step;
     const topPositions: THREE.Vector3[] = [];
 
-    // Single procedural InstancedMesh for ALL 64 (8×8) clearcoat DCT bars!
-    const barGeo = new THREE.BoxGeometry(0.5, 1, 0.5);
-    const barMat = new THREE.MeshPhysicalMaterial({
-      color: 0xffffff,
-      roughness: 0.16,
-      metalness: 0.08,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.06,
-    });
-    const inst = new THREE.InstancedMesh(barGeo, barMat, 64);
+    const inst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 1, 0.5), createCleanMaterial(0xffffff), 64);
     const dummy = new THREE.Object3D();
     const col = new THREE.Color();
-
-    // Index mapping back from instanceId to Zig-Zag step order
-    const zzStepLookup = new Map<number, number>();
-    ZIGZAG_ORDER.forEach(([rr, cc], idx) => zzStepLookup.set(rr * 8 + cc, idx));
 
     let id = 0;
     for (let r = 0; r < 8; r++) {
@@ -303,17 +220,14 @@ export const buildLec7Scene: SceneBuilder = (scene, camera, controls, initialPar
         dummy.scale.set(1, h, 1);
         dummy.updateMatrix();
         inst.setMatrixAt(id, dummy.matrix);
-
         col.setHex(val === 0 ? 0x1e293b : zoneColor);
         inst.setColorAt(id, col);
-
         topPositions[r * 8 + c] = new THREE.Vector3(x, h + 0.12, z);
         id++;
       }
     }
     inst.instanceMatrix.needsUpdate = true;
     if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-    // Entire 64-bar DCT matrix is clickable — hit.instanceId selects that cell!
     inst.userData.pick = { kind: 'dct-cell' };
     root.add(inst);
 
@@ -327,19 +241,12 @@ export const buildLec7Scene: SceneBuilder = (scene, camera, controls, initialPar
       if (pts.length >= 2) {
         const curve = new THREE.CatmullRomCurve3(pts);
         const tube = new THREE.Mesh(
-          new THREE.TubeGeometry(curve, Math.max(8, pts.length * 3), 0.04, 8, false),
-          new THREE.MeshStandardMaterial({
-            color: 0x38bdf8,
-            emissive: 0x38bdf8,
-            emissiveIntensity: 1.75,
-          })
+          new THREE.TubeGeometry(curve, Math.max(8, pts.length * 2), 0.038, 6, false),
+          new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
         );
         root.add(tube);
       }
-      const head = new THREE.Mesh(
-        new THREE.SphereGeometry(0.14, 18, 18),
-        new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xfbbf24, emissiveIntensity: 2.3 })
-      );
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 14, 14), new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
       head.position.copy(pts[pts.length - 1]);
       root.add(head);
     }
@@ -359,25 +266,15 @@ export const buildLec7Scene: SceneBuilder = (scene, camera, controls, initialPar
     const stepX = span / count;
     const barW = Math.max(0.06, stepX * 0.72);
 
-    // Two procedural InstancedMesh arrays for crisp 60fps histogram rendering!
     const geo = new THREE.BoxGeometry(barW, 1, 0.55);
-    const singleInst = new THREE.InstancedMesh(
-      geo,
-      createClearcoatMaterial(0x38bdf8, { opacity: 0.65, roughness: 0.2 }),
-      count
-    );
-    const doubleInst = new THREE.InstancedMesh(
-      geo,
-      new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.18, clearcoat: 1.0 }),
-      count
-    );
+    const singleInst = new THREE.InstancedMesh(geo, createCleanMaterial(0x38bdf8, { opacity: 0.65 }), count);
+    const doubleInst = new THREE.InstancedMesh(geo, createCleanMaterial(0xffffff), count);
     const dummy = new THREE.Object3D();
     const col = new THREE.Color();
 
     for (let k = start; k <= end; k++) {
       const i = k - start;
       const x = -span / 2 + i * stepX + stepX / 2;
-
       const sH = Math.max(0.04, (res.singleAHist[k] / maxVal) * 2.8);
       dummy.position.set(x, sH / 2, -0.85);
       dummy.scale.set(1, sH, 1);
@@ -392,13 +289,7 @@ export const buildLec7Scene: SceneBuilder = (scene, camera, controls, initialPar
       dummy.updateMatrix();
       doubleInst.setMatrixAt(i, dummy.matrix);
 
-      col.setHex(
-        isEmptyGap
-          ? 0xf43f5e
-          : res.artifactType === 'double-peaks' && k % 2 === 0
-          ? 0xf59e0b
-          : 0x10b981
-      );
+      col.setHex(isEmptyGap ? 0xf43f5e : res.artifactType === 'double-peaks' && k % 2 === 0 ? 0xf59e0b : 0x10b981);
       doubleInst.setColorAt(i, col);
     }
     singleInst.instanceMatrix.needsUpdate = true;

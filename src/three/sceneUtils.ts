@@ -1,16 +1,10 @@
 import * as THREE from 'three';
-import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
-import { createStudioSlatePBR } from './pbrTextures';
-import { createInstancedPhotons, createVolumetricCone } from './volumetricLight';
+
+const tileCache = new Map<string, THREE.CanvasTexture>();
+const MAX_TILE_CACHE = 300;
 
 export function disposeObject3D(root: THREE.Object3D): void {
   root.traverse((obj) => {
-    // Safely dispose Reflector render targets if present
-    const maybeDisposable = obj as { dispose?: () => void };
-    if (obj !== root && typeof maybeDisposable.dispose === 'function') {
-      maybeDisposable.dispose();
-    }
-
     const mesh = obj as THREE.Mesh;
     if (mesh.geometry) {
       mesh.geometry.dispose();
@@ -22,7 +16,10 @@ export function disposeObject3D(root: THREE.Object3D): void {
         for (const key of Object.keys(m)) {
           const val = (m as unknown as Record<string, unknown>)[key];
           if (val && typeof val === 'object' && 'isTexture' in val) {
-            (val as THREE.Texture).dispose();
+            const tex = val as THREE.Texture;
+            if (!tex.userData?.cached) {
+              tex.dispose();
+            }
           }
         }
         m.dispose();
@@ -39,6 +36,9 @@ export function clearGroup(group: THREE.Group): void {
   }
 }
 
+/**
+ * Memoized lightweight 128x128 tile texture so slider dragging triggers zero canvas redraws.
+ */
 export function createTextTileTexture(
   text: string,
   bg = '#0f172a',
@@ -47,7 +47,12 @@ export function createTextTileTexture(
   fontSize = 96,
   subText?: string
 ): THREE.CanvasTexture {
-  const size = 256;
+  const key = `${text}|${bg}|${fg}|${border}|${fontSize}|${subText ?? ''}`;
+  const existing = tileCache.get(key);
+  if (existing) return existing;
+
+  const size = 128;
+  const scale = 0.5;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -56,39 +61,53 @@ export function createTextTileTexture(
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, size, size);
 
-  // Clean subtle inner border
   ctx.strokeStyle = border;
-  ctx.lineWidth = 10;
-  ctx.strokeRect(8, 8, size - 16, size - 16);
+  ctx.lineWidth = 6;
+  ctx.strokeRect(4, 4, size - 8, size - 8);
 
   ctx.fillStyle = fg;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
   if (subText) {
-    ctx.font = `700 ${fontSize}px "JetBrains Mono", monospace`;
-    ctx.fillText(text, size / 2, size / 2 - 18);
-    ctx.font = `600 32px "JetBrains Mono", monospace`;
-    ctx.globalAlpha = 0.82;
-    ctx.fillText(subText, size / 2, size / 2 + 56);
+    ctx.font = `700 ${Math.round(fontSize * scale)}px "JetBrains Mono", monospace`;
+    ctx.fillText(text, size / 2, size / 2 - 10);
+    ctx.font = `600 17px "JetBrains Mono", monospace`;
+    ctx.globalAlpha = 0.85;
+    ctx.fillText(subText, size / 2, size / 2 + 28);
     ctx.globalAlpha = 1;
   } else {
-    ctx.font = `700 ${fontSize}px "JetBrains Mono", monospace`;
-    ctx.fillText(text, size / 2, size / 2 + 4);
+    ctx.font = `700 ${Math.round(fontSize * scale)}px "JetBrains Mono", monospace`;
+    ctx.fillText(text, size / 2, size / 2 + 2);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.userData.cached = true;
+
+  if (tileCache.size >= MAX_TILE_CACHE) {
+    const oldest = tileCache.keys().next().value;
+    if (oldest) {
+      tileCache.get(oldest)?.dispose();
+      tileCache.delete(oldest);
+    }
+  }
+  tileCache.set(key, tex);
   return tex;
 }
 
+const checkerCache = new Map<string, THREE.CanvasTexture>();
+
 export function createCheckerTexture(
-  colorA = '#1e293b',
-  colorB = '#0f172a',
+  colorA = '#1f2937',
+  colorB = '#111827',
   squares = 8
 ): THREE.CanvasTexture {
-  const size = 512;
+  const key = `${colorA}|${colorB}|${squares}`;
+  const hit = checkerCache.get(key);
+  if (hit) return hit;
+
+  const size = 256;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -107,6 +126,8 @@ export function createCheckerTexture(
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(2, 2);
+  tex.userData.cached = true;
+  checkerCache.set(key, tex);
   return tex;
 }
 
@@ -115,7 +136,7 @@ export function createLine(
   p2: THREE.Vector3,
   color: number,
   dashed = false,
-  opacity = 0.9
+  opacity = 0.92
 ): THREE.Line {
   const geo = new THREE.BufferGeometry().setFromPoints([p1, p2]);
   const mat = dashed
@@ -141,17 +162,16 @@ export function createCurveTube(
   ctrl: THREE.Vector3,
   p2: THREE.Vector3,
   color: number,
-  radius = 0.025,
-  opacity = 0.92,
-  emissiveIntensity = 1.25
+  radius = 0.028,
+  opacity = 0.94
 ): THREE.Mesh {
   const curve = new THREE.QuadraticBezierCurve3(p1, ctrl, p2);
-  const geo = new THREE.TubeGeometry(curve, 24, radius, 8, false);
+  const geo = new THREE.TubeGeometry(curve, 18, radius, 6, false);
   const mat = new THREE.MeshStandardMaterial({
     color,
     emissive: color,
-    emissiveIntensity,
-    roughness: 0.25,
+    emissiveIntensity: 0.25,
+    roughness: 0.42,
     transparent: opacity < 1,
     opacity,
   });
@@ -159,115 +179,70 @@ export function createCurveTube(
 }
 
 /**
- * Gallery-grade studio stage featuring:
- * - Real-time Planar Reflection (Reflector)
- * - Translucent Clear-Coat PBR Slate diffuser disc
- * - Precision concentric lab rings
- * - Subtle overhead Volumetric Light Cone + Instanced floating light motes
+ * Clean lightweight ray cylinder connecting any two 3D points (zero volumetric shader overhead).
  */
-export function createStudioFloor(
-  radius = 13,
-  options?: { reflectionColor?: number; volumetricColor?: number; includeCone?: boolean }
-): THREE.Group {
+export function createRaySegment(
+  from: THREE.Vector3,
+  to: THREE.Vector3,
+  radius = 0.032,
+  color = 0x60a5fa,
+  opacity = 0.85
+): THREE.Mesh {
+  const dir = new THREE.Vector3().subVectors(to, from);
+  const len = Math.max(0.05, dir.length());
+  const geo = new THREE.CylinderGeometry(radius, radius, len, 8);
+  const mat = new THREE.MeshBasicMaterial({
+    color,
+    transparent: opacity < 1,
+    opacity,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.copy(from).addScaledVector(dir, 0.5);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+  return mesh;
+}
+
+/**
+ * Ultra-lightweight matte studio stage:
+ * 2 draw calls total. Zero Reflector passes, zero glare, zero floating snow/particles.
+ */
+export function createStudioFloor(radius = 12): THREE.Group {
   const group = new THREE.Group();
 
-  // 1. Real-time planar reflector beneath translucent slate glass
-  const mirrorGeo = new THREE.CircleGeometry(radius, 48);
-  const reflector = new Reflector(mirrorGeo, {
-    clipBias: 0.004,
-    textureWidth: 512,
-    textureHeight: 512,
-    color: options?.reflectionColor ?? 0x4b5568,
-  });
-  reflector.rotation.x = -Math.PI / 2;
-  reflector.position.y = -0.012;
-  group.add(reflector);
-
-  // 2. Translucent clearcoat PBR slate overlay for soft realistic reflection diffusion
-  const slate = createStudioSlatePBR();
-  const overlay = new THREE.Mesh(
-    new THREE.CircleGeometry(radius, 48),
-    new THREE.MeshPhysicalMaterial({
-      map: slate.map,
-      roughnessMap: slate.roughnessMap,
-      bumpMap: slate.bumpMap,
-      bumpScale: 0.015,
-      color: 0x1e2533,
-      roughness: 0.26,
-      metalness: 0.14,
-      clearcoat: 0.88,
-      clearcoatRoughness: 0.18,
-      transparent: true,
-      opacity: 0.72,
+  const disc = new THREE.Mesh(
+    new THREE.CircleGeometry(radius, 40),
+    new THREE.MeshStandardMaterial({
+      color: 0x131926,
+      roughness: 0.88,
+      metalness: 0.05,
     })
   );
-  overlay.rotation.x = -Math.PI / 2;
-  overlay.position.y = -0.002;
-  group.add(overlay);
+  disc.rotation.x = -Math.PI / 2;
+  disc.position.y = -0.01;
+  group.add(disc);
 
-  // 3. Outer anodized bevel rim
-  const rim = new THREE.Mesh(
-    new THREE.TorusGeometry(radius, 0.06, 12, 64),
-    new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.35 })
-  );
-  rim.rotation.x = Math.PI / 2;
-  rim.position.y = 0;
-  group.add(rim);
-
-  // 4. Precision subtle concentric lab rings
-  [3.2, 6.2, 9.2].forEach((r, idx) => {
-    if (r >= radius - 0.6) return;
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(r, r + 0.025, 64),
-      new THREE.MeshBasicMaterial({
-        color: idx === 0 ? 0x38bdf8 : 0x475569,
-        transparent: true,
-        opacity: idx === 0 ? 0.2 : 0.14,
-        side: THREE.DoubleSide,
-      })
-    );
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.002;
-    group.add(ring);
-  });
-
-  // 5. Overhead calm volumetric spotlight cone
-  if (options?.includeCone !== false) {
-    const cone = createVolumetricCone({
-      height: 8.5,
-      topRadius: 0.55,
-      bottomRadius: 5.2,
-      color: options?.volumetricColor ?? 0x93c5fd,
-      opacity: 0.085,
-    });
-    cone.position.y = 4.25;
-    group.add(cone);
-  }
-
-  // 6. Instanced drifting studio light dust motes
-  const photons = createInstancedPhotons(110, Math.min(7, radius * 0.55), 0.35, 5.2, 0xe0f2fe);
-  group.add(photons);
+  const grid = new THREE.GridHelper(radius * 1.45, 16, 0x263248, 0x1b2436);
+  grid.position.y = 0;
+  group.add(grid);
 
   return group;
 }
 
 /**
- * Helper to create a clearcoat glossy physical material for data blocks & chambers.
+ * Clean calm satin material helper (zero expensive clearcoat/bloom overhead).
  */
-export function createClearcoatMaterial(
+export function createCleanMaterial(
   color: number,
   opts?: { emissive?: number; emissiveIntensity?: number; roughness?: number; metalness?: number; opacity?: number; map?: THREE.Texture }
-): THREE.MeshPhysicalMaterial {
+): THREE.MeshStandardMaterial {
   const transparent = opts?.opacity !== undefined && opts.opacity < 1;
-  return new THREE.MeshPhysicalMaterial({
+  return new THREE.MeshStandardMaterial({
     color,
     map: opts?.map,
     emissive: opts?.emissive ?? 0x000000,
     emissiveIntensity: opts?.emissiveIntensity ?? 0,
-    roughness: opts?.roughness ?? 0.2,
+    roughness: opts?.roughness ?? 0.44,
     metalness: opts?.metalness ?? 0.08,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.08,
     transparent,
     opacity: opts?.opacity ?? 1,
   });

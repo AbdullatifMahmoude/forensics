@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import type { SceneBuilder } from '../../components/ThreeViewport';
 import {
   clearGroup,
-  createClearcoatMaterial,
+  createCleanMaterial,
   createCurveTube,
+  createRaySegment,
   createStudioFloor,
   createTextTileTexture,
 } from '../sceneUtils';
 import { createBrushedMetalPBR } from '../pbrTextures';
-import { createVolumetricBeam, createVolumetricCone } from '../volumetricLight';
 import {
   DEFAULT_DWT_ALPHA,
   DEFAULT_DWT_IMAGE,
@@ -25,7 +25,7 @@ import {
 } from '../../math/forensicsMath';
 
 export const buildLec2Scene: SceneBuilder = (scene, camera, controls, initialParams) => {
-  scene.add(createStudioFloor(12, { volumetricColor: 0x60a5fa }));
+  scene.add(createStudioFloor(11));
   const root = new THREE.Group();
   scene.add(root);
 
@@ -66,23 +66,13 @@ export const buildLec2Scene: SceneBuilder = (scene, camera, controls, initialPar
       [gap / 2, gap / 2],
     ];
 
-    // 8 floating clearcoat glass bit-plane sheets (Bit 0 LSB -> Bit 7 MSB)
     for (let b = 0; b < 8; b++) {
       const isLSB = b === 0;
       const y = 0.56 + b * 0.42;
       const color = isLSB ? (jpegAttack ? 0xf43f5e : embed ? 0x10b981 : 0xf59e0b) : 0x38bdf8;
       const plane = new THREE.Mesh(
-        new THREE.BoxGeometry(3.45, 0.04, 3.45),
-        new THREE.MeshPhysicalMaterial({
-          color,
-          transparent: true,
-          opacity: isLSB ? 0.42 : 0.1 + (b / 7) * 0.07,
-          roughness: 0.08,
-          clearcoat: 1.0,
-          clearcoatRoughness: 0.05,
-          emissive: isLSB ? color : 0x000000,
-          emissiveIntensity: isLSB ? 1.1 : 0,
-        })
+        new THREE.BoxGeometry(3.4, 0.04, 3.4),
+        createCleanMaterial(color, { opacity: isLSB ? 0.36 : 0.1 + (b / 7) * 0.06 })
       );
       plane.position.y = y;
       if (isLSB && jpegAttack) {
@@ -93,21 +83,17 @@ export const buildLec2Scene: SceneBuilder = (scene, camera, controls, initialPar
       root.add(plane);
     }
 
-    // Procedural InstancedMesh of shattering crimson shards during JPEG attack
     if (jpegAttack) {
-      const shardGeo = new THREE.TetrahedronGeometry(0.11, 0);
-      const shardMat = new THREE.MeshStandardMaterial({
-        color: 0xf43f5e,
-        emissive: 0xf43f5e,
-        emissiveIntensity: 1.8,
-        roughness: 0.25,
-      });
-      const shards = new THREE.InstancedMesh(shardGeo, shardMat, 36);
+      const shards = new THREE.InstancedMesh(
+        new THREE.TetrahedronGeometry(0.11, 0),
+        createCleanMaterial(0xf43f5e, { roughness: 0.4 }),
+        24
+      );
       const dummy = new THREE.Object3D();
-      for (let i = 0; i < 36; i++) {
-        const ang = (i / 36) * Math.PI * 2;
-        const r = 1.65 + ((i * 37) % 10) * 0.12;
-        dummy.position.set(Math.cos(ang) * r, 0.45 + ((i * 19) % 7) * 0.1, Math.sin(ang) * r);
+      for (let i = 0; i < 24; i++) {
+        const ang = (i / 24) * Math.PI * 2;
+        const r = 1.65 + ((i * 37) % 10) * 0.1;
+        dummy.position.set(Math.cos(ang) * r, 0.45 + ((i * 19) % 6) * 0.1, Math.sin(ang) * r);
         dummy.rotation.set(i * 0.4, i * 0.7, i * 0.2);
         dummy.updateMatrix();
         shards.setMatrixAt(i, dummy.matrix);
@@ -116,7 +102,6 @@ export const buildLec2Scene: SceneBuilder = (scene, camera, controls, initialPar
       root.add(shards);
     }
 
-    // 4 pixel towers with clearcoat value tiles
     res.steps.slice(0, 4).forEach((s, idx) => {
       const [px, pz] = pos[idx];
       const bin = embed ? s.watermarkedBin : s.originalBin;
@@ -132,7 +117,7 @@ export const buildLec2Scene: SceneBuilder = (scene, camera, controls, initialPar
       );
       const base = new THREE.Mesh(
         new THREE.BoxGeometry(1.12, 0.2, 1.12),
-        createClearcoatMaterial(0xffffff, { map: baseTex, roughness: 0.25 })
+        createCleanMaterial(0xffffff, { map: baseTex })
       );
       base.position.set(px, 0.1, pz);
       root.add(base);
@@ -158,22 +143,17 @@ export const buildLec2Scene: SceneBuilder = (scene, camera, controls, initialPar
           isLSB ? (jpegAttack ? '#4c0519' : '#064e3b') : isOne ? '#083344' : '#0f172a',
           '#f8fafc',
           `#${cubeColor.toString(16).padStart(6, '0')}`,
-          120
+          118
         );
         const cell = new THREE.Mesh(
           new THREE.BoxGeometry(0.68, 0.2, 0.68),
-          createClearcoatMaterial(0xffffff, {
-            map: tex,
-            emissive: isLSB ? cubeColor : 0x000000,
-            emissiveIntensity: isLSB ? 0.6 : 0,
-            roughness: 0.2,
-          })
+          createCleanMaterial(0xffffff, { map: tex })
         );
         cell.position.set(px, y, pz);
         if (isLSB && jpegAttack) {
-          cell.position.x += (idx % 2 === 0 ? -1 : 1) * 0.24;
-          cell.position.z += (idx < 2 ? -1 : 1) * 0.2;
-          cell.rotation.set(0.32 * (idx - 1.5), 0.4, 0.24);
+          cell.position.x += (idx % 2 === 0 ? -1 : 1) * 0.22;
+          cell.position.z += (idx < 2 ? -1 : 1) * 0.18;
+          cell.rotation.set(0.3 * (idx - 1.5), 0.35, 0.2);
         }
         root.add(cell);
       }
@@ -190,39 +170,8 @@ export const buildLec2Scene: SceneBuilder = (scene, camera, controls, initialPar
     const showWatermarked = Boolean(params.dwtShowWatermarked ?? true);
     const res = solveDWT(img, wm, alpha);
 
-    // Volumetric highlight column above LL' sub-band reflecting embedding strength alpha
-    if (showWatermarked) {
-      const beam = createVolumetricCone({
-        height: 2.2 + alpha * 0.14,
-        topRadius: 0.55,
-        bottomRadius: 1.55,
-        color: 0x10b981,
-        opacity: Math.min(0.24, 0.08 + alpha * 0.012),
-      });
-      beam.position.set(-2.0, 1.8 + alpha * 0.06, -1.8);
-      root.add(beam);
-    }
-
-    const bands: {
-      name: string;
-      mat: number[][];
-      baseMat?: number[][];
-      cx: number;
-      cz: number;
-      color: number;
-      bg: string;
-      scale: number;
-    }[] = [
-      {
-        name: showWatermarked ? "LL'" : 'LL',
-        mat: showWatermarked ? res.LLWatermarked : res.LLRound,
-        baseMat: res.LLRound,
-        cx: -2.0,
-        cz: -1.8,
-        color: 0x10b981,
-        bg: '#064e3b',
-        scale: 0.025,
-      },
+    const bands: { name: string; mat: number[][]; baseMat?: number[][]; cx: number; cz: number; color: number; bg: string; scale: number }[] = [
+      { name: showWatermarked ? "LL'" : 'LL', mat: showWatermarked ? res.LLWatermarked : res.LLRound, baseMat: res.LLRound, cx: -2.0, cz: -1.8, color: 0x10b981, bg: '#064e3b', scale: 0.025 },
       { name: 'HL', mat: res.HLRound, cx: 2.0, cz: -1.8, color: 0x38bdf8, bg: '#083344', scale: 0.26 },
       { name: 'LH', mat: res.LHRound, cx: -2.0, cz: 1.8, color: 0xf59e0b, bg: '#451a03', scale: 0.26 },
       { name: 'HH', mat: res.HHRound, cx: 2.0, cz: 1.8, color: 0xf43f5e, bg: '#4c0519', scale: 0.26 },
@@ -231,28 +180,14 @@ export const buildLec2Scene: SceneBuilder = (scene, camera, controls, initialPar
     bands.forEach((band) => {
       const plate = new THREE.Mesh(
         new THREE.BoxGeometry(2.9, 0.16, 2.9),
-        new THREE.MeshStandardMaterial({
-          map: metal.map,
-          roughnessMap: metal.roughnessMap,
-          bumpMap: metal.bumpMap,
-          bumpScale: 0.015,
-          metalness: 0.72,
-          roughness: 0.32,
-        })
+        new THREE.MeshStandardMaterial({ map: metal.map, roughnessMap: metal.roughnessMap, metalness: 0.35, roughness: 0.55 })
       );
       plate.position.set(band.cx, 0.08, band.cz);
       root.add(plate);
 
-      const labelTex = createTextTileTexture(
-        band.name,
-        band.bg,
-        '#f8fafc',
-        `#${band.color.toString(16).padStart(6, '0')}`,
-        112
-      );
       const tag = new THREE.Mesh(
         new THREE.PlaneGeometry(0.95, 0.5),
-        new THREE.MeshBasicMaterial({ map: labelTex })
+        new THREE.MeshBasicMaterial({ map: createTextTileTexture(band.name, band.bg, '#f8fafc', `#${band.color.toString(16).padStart(6, '0')}`, 110) })
       );
       tag.position.set(band.cx, 0.42, band.cz + 1.5);
       root.add(tag);
@@ -264,22 +199,13 @@ export const buildLec2Scene: SceneBuilder = (scene, camera, controls, initialPar
           const isModified = showWatermarked && band.baseMat && val !== baseVal;
           const h = Math.max(0.28, Math.abs(val) * band.scale + 0.18);
           const hex = `#${(isModified ? 0xf59e0b : band.color).toString(16).padStart(6, '0')}`;
-          const topTex = createTextTileTexture(String(val), band.bg, '#f8fafc', hex, 98);
-          const barColor = isModified ? 0xf59e0b : band.color;
-          const sideMat = createClearcoatMaterial(barColor, {
-            emissive: isModified ? 0xf59e0b : 0x000000,
-            emissiveIntensity: isModified ? 0.45 : 0,
-            roughness: 0.18,
-          });
+          const sideMat = createCleanMaterial(isModified ? 0xf59e0b : band.color);
+          const topTex = createTextTileTexture(String(val), band.bg, '#f8fafc', hex, 96);
           const bar = new THREE.Mesh(
             new THREE.BoxGeometry(1.06, h, 1.06),
-            [sideMat, sideMat, createClearcoatMaterial(0xffffff, { map: topTex, roughness: 0.2 }), sideMat, sideMat, sideMat]
+            [sideMat, sideMat, createCleanMaterial(0xffffff, { map: topTex }), sideMat, sideMat, sideMat]
           );
-          bar.position.set(
-            band.cx + (c === 0 ? -0.62 : 0.62),
-            0.16 + h / 2,
-            band.cz + (r === 0 ? -0.62 : 0.62)
-          );
+          bar.position.set(band.cx + (c === 0 ? -0.62 : 0.62), 0.16 + h / 2, band.cz + (r === 0 ? -0.62 : 0.62));
           root.add(bar);
         }
       }
@@ -299,15 +225,8 @@ export const buildLec2Scene: SceneBuilder = (scene, camera, controls, initialPar
     const spacing = 1.08;
     const startX = -((n - 1) * spacing) / 2;
 
-    // Instanced original X bars (back row)
-    const boxGeo = new THREE.BoxGeometry(0.62, 1, 0.54);
-    const origInst = new THREE.InstancedMesh(boxGeo, createClearcoatMaterial(0x38bdf8, { roughness: 0.2 }), n);
-    const pnGeo = new THREE.CylinderGeometry(0.13, 0.13, 1, 16);
-    const pnInst = new THREE.InstancedMesh(
-      pnGeo,
-      new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 1.1, roughness: 0.25 }),
-      n
-    );
+    const origInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.62, 1, 0.54), createCleanMaterial(0x38bdf8), n);
+    const pnInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.13, 0.13, 1, 12), createCleanMaterial(0xffffff), n);
     const dummy = new THREE.Object3D();
     const color = new THREE.Color();
 
@@ -330,12 +249,11 @@ export const buildLec2Scene: SceneBuilder = (scene, camera, controls, initialPar
       color.setHex(pnSign > 0 ? 0xf59e0b : 0xf43f5e);
       pnInst.setColorAt(i, color);
 
-      // Watermarked X' bar with crisp numeric top tile
-      const topTex = createTextTileTexture(String(res.watermarked[i]), '#064e3b', '#f8fafc', '#10b981', 100);
-      const sideMat = createClearcoatMaterial(0x10b981, { roughness: 0.18 });
+      const sideMat = createCleanMaterial(0x10b981);
+      const topTex = createTextTileTexture(String(res.watermarked[i]), '#064e3b', '#f8fafc', '#10b981', 96);
       const wmBar = new THREE.Mesh(
         new THREE.BoxGeometry(0.62, wmH, 0.54),
-        [sideMat, sideMat, createClearcoatMaterial(0xffffff, { map: topTex }), sideMat, sideMat, sideMat]
+        [sideMat, sideMat, createCleanMaterial(0xffffff, { map: topTex }), sideMat, sideMat, sideMat]
       );
       wmBar.position.set(x, wmH / 2, 1.15);
       root.add(wmBar);
@@ -347,7 +265,7 @@ export const buildLec2Scene: SceneBuilder = (scene, camera, controls, initialPar
 
     const baseLine = new THREE.Mesh(
       new THREE.BoxGeometry(n * spacing, 0.03, 0.9),
-      new THREE.MeshStandardMaterial({ color: 0x334155, transparent: true, opacity: 0.5 })
+      createCleanMaterial(0x334155, { opacity: 0.45 })
     );
     baseLine.position.set(0, 0.5, 0);
     root.add(baseLine);
@@ -359,86 +277,42 @@ export const buildLec2Scene: SceneBuilder = (scene, camera, controls, initialPar
     const tamper = Boolean(params.sigTamper ?? false);
 
     const imgColor = tamper ? 0xf43f5e : 0x38bdf8;
-    const imgSlab = new THREE.Mesh(
-      new THREE.BoxGeometry(1.5, 1.85, 0.25),
-      createClearcoatMaterial(imgColor, { emissive: imgColor, emissiveIntensity: 0.28, roughness: 0.18 })
-    );
+    const imgSlab = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.85, 0.25), createCleanMaterial(imgColor));
     imgSlab.position.set(-3.4, 1.25, 0);
     root.add(imgSlab);
 
     const imgBadge = new THREE.Mesh(
       new THREE.PlaneGeometry(1.15, 0.7),
-      new THREE.MeshBasicMaterial({
-        map: createTextTileTexture(
-          tamper ? 'EDITED' : 'IMAGE',
-          tamper ? '#4c0519' : '#083344',
-          '#f8fafc',
-          tamper ? '#f43f5e' : '#38bdf8',
-          64
-        ),
-      })
+      new THREE.MeshBasicMaterial({ map: createTextTileTexture(tamper ? 'EDITED' : 'IMAGE', tamper ? '#4c0519' : '#083344', '#f8fafc', tamper ? '#f43f5e' : '#38bdf8', 64) })
     );
     imgBadge.position.set(-3.4, 1.25, 0.14);
     root.add(imgBadge);
 
-    // Clearcoat cryptographic hash prism
-    const hashCube = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.68, 0),
-      createClearcoatMaterial(tamper ? 0xf43f5e : 0xf59e0b, {
-        emissive: tamper ? 0xf43f5e : 0xf59e0b,
-        emissiveIntensity: 1.45,
-        metalness: 0.5,
-        roughness: 0.12,
-      })
-    );
+    const hashCube = new THREE.Mesh(new THREE.OctahedronGeometry(0.65, 0), createCleanMaterial(tamper ? 0xf43f5e : 0xf59e0b, { roughness: 0.3 }));
     hashCube.position.set(-1.1, 1.25, 0);
     root.add(hashCube);
     animatedItems.push(hashCube);
 
-    // Private Key Seal (metallic gold ring)
-    const seal = new THREE.Mesh(
-      new THREE.TorusGeometry(0.58, 0.15, 20, 48),
-      new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.88, roughness: 0.16 })
-    );
+    const seal = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.14, 14, 32), createCleanMaterial(0xfbbf24, { metalness: 0.65, roughness: 0.3 }));
     seal.position.set(1.2, 1.25, 0);
     root.add(seal);
 
-    // Public Key Verification Gate + Volumetric beam
     const gateColor = tamper ? 0xf43f5e : 0x10b981;
-    const gate = new THREE.Mesh(
-      new THREE.BoxGeometry(1.3, 1.9, 0.32),
-      new THREE.MeshPhysicalMaterial({
-        color: gateColor,
-        emissive: gateColor,
-        emissiveIntensity: 0.9,
-        transparent: true,
-        opacity: 0.44,
-        roughness: 0.08,
-        clearcoat: 1.0,
-      })
-    );
+    const gate = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.9, 0.3), createCleanMaterial(gateColor, { opacity: 0.5 }));
     gate.position.set(3.4, 1.25, 0);
     root.add(gate);
 
     const statusBadge = new THREE.Mesh(
       new THREE.PlaneGeometry(1.05, 0.72),
-      new THREE.MeshBasicMaterial({
-        map: createTextTileTexture(
-          tamper ? 'FAIL' : 'MATCH',
-          tamper ? '#4c0519' : '#064e3b',
-          '#f8fafc',
-          tamper ? '#f43f5e' : '#10b981',
-          72
-        ),
-      })
+      new THREE.MeshBasicMaterial({ map: createTextTileTexture(tamper ? 'FAIL' : 'MATCH', tamper ? '#4c0519' : '#064e3b', '#f8fafc', tamper ? '#f43f5e' : '#10b981', 72) })
     );
     statusBadge.position.set(3.4, 1.25, 0.18);
     root.add(statusBadge);
 
-    root.add(createVolumetricBeam(new THREE.Vector3(-2.6, 1.25, 0), new THREE.Vector3(3.0, 1.25, 0), 0.16, 0.16, gateColor, 0.18));
-    root.add(createCurveTube(new THREE.Vector3(-2.6, 1.25, 0), new THREE.Vector3(-1.9, 1.85, 0), new THREE.Vector3(-1.55, 1.25, 0), 0x38bdf8, 0.032, 0.9, 1.3));
-    root.add(createCurveTube(new THREE.Vector3(-0.5, 1.25, 0), new THREE.Vector3(0.35, 1.9, 0), new THREE.Vector3(0.75, 1.25, 0), 0xf59e0b, 0.032, 0.9, 1.3));
-    root.add(createCurveTube(new THREE.Vector3(1.8, 1.25, 0), new THREE.Vector3(2.4, 1.9, 0), new THREE.Vector3(2.8, 1.25, 0), gateColor, 0.032, 0.95, 1.6));
+    root.add(createRaySegment(new THREE.Vector3(-2.6, 1.25, 0), new THREE.Vector3(2.8, 1.25, 0), 0.032, gateColor, 0.7));
+    root.add(createCurveTube(new THREE.Vector3(-2.6, 1.25, 0), new THREE.Vector3(-1.9, 1.85, 0), new THREE.Vector3(-1.55, 1.25, 0), 0x38bdf8, 0.028));
+    root.add(createCurveTube(new THREE.Vector3(-0.5, 1.25, 0), new THREE.Vector3(0.35, 1.9, 0), new THREE.Vector3(0.75, 1.25, 0), 0xf59e0b, 0.028));
+    root.add(createCurveTube(new THREE.Vector3(1.8, 1.25, 0), new THREE.Vector3(2.4, 1.9, 0), new THREE.Vector3(2.8, 1.25, 0), gateColor, 0.028));
   };
 
   const apply = (params: Record<string, unknown>) => {
@@ -460,8 +334,8 @@ export const buildLec2Scene: SceneBuilder = (scene, camera, controls, initialPar
     update: apply,
     animate: (elapsed) => {
       animatedItems.forEach((item, idx) => {
-        if (activeMode === 'signature') item.rotation.y = elapsed * 0.9;
-        else if (activeMode === 'lsb') item.rotation.z = Math.sin(elapsed * 2 + idx) * 0.07 + 0.1;
+        if (activeMode === 'signature') item.rotation.y = elapsed * 0.85;
+        else if (activeMode === 'lsb') item.rotation.z = Math.sin(elapsed * 2 + idx) * 0.06 + 0.1;
       });
     },
     resetCamera: () => setDefaultCamera(activeMode),
