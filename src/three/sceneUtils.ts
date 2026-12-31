@@ -51,8 +51,8 @@ export function createTextTileTexture(
   const existing = tileCache.get(key);
   if (existing) return existing;
 
-  const size = 128;
-  const scale = 0.5;
+  const size = 256;
+  const scale = 1.0;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -62,8 +62,8 @@ export function createTextTileTexture(
   ctx.fillRect(0, 0, size, size);
 
   ctx.strokeStyle = border;
-  ctx.lineWidth = 6;
-  ctx.strokeRect(4, 4, size - 8, size - 8);
+  ctx.lineWidth = 10;
+  ctx.strokeRect(6, 6, size - 12, size - 12);
 
   ctx.fillStyle = fg;
   ctx.textAlign = 'center';
@@ -71,18 +71,22 @@ export function createTextTileTexture(
 
   if (subText) {
     ctx.font = `700 ${Math.round(fontSize * scale)}px "JetBrains Mono", monospace`;
-    ctx.fillText(text, size / 2, size / 2 - 10);
-    ctx.font = `600 17px "JetBrains Mono", monospace`;
-    ctx.globalAlpha = 0.85;
-    ctx.fillText(subText, size / 2, size / 2 + 28);
+    ctx.fillText(text, size / 2, size / 2 - 20);
+    ctx.font = `600 34px "JetBrains Mono", monospace`;
+    ctx.globalAlpha = 0.88;
+    ctx.fillText(subText, size / 2, size / 2 + 54);
     ctx.globalAlpha = 1;
   } else {
     ctx.font = `700 ${Math.round(fontSize * scale)}px "JetBrains Mono", monospace`;
-    ctx.fillText(text, size / 2, size / 2 + 2);
+    ctx.fillText(text, size / 2, size / 2 + 4);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = 4;
   tex.userData.cached = true;
 
   if (tileCache.size >= MAX_TILE_CACHE) {

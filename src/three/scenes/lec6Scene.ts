@@ -8,6 +8,7 @@ import {
   createTextTileTexture,
 } from '../sceneUtils';
 import { createBrushedMetalPBR, createForensicPhotoPBR } from '../pbrTextures';
+import { createCrispLabelSprite, createStudioEasel } from '../forensicsModels';
 import { DEFAULT_SIFT_CUBE, solveSIFTExtrema } from '../../math/forensicsMath';
 
 export const buildLec6Scene: SceneBuilder = (scene, camera, controls, initialParams) => {
@@ -19,17 +20,17 @@ export const buildLec6Scene: SceneBuilder = (scene, camera, controls, initialPar
 
   const setDefaultCamera = (mode: string) => {
     if (mode === 'pyramid') {
-      camera.position.set(5.8, 5.2, 8.2);
+      camera.position.set(5.8, 5.2, 8.6);
       controls.target.set(0, 2.0, 0);
     } else if (mode === 'extrema26') {
-      camera.position.set(4.2, 3.6, 5.2);
+      camera.position.set(4.2, 3.6, 5.4);
       controls.target.set(0, 1.5, 0);
     } else if (mode === 'descriptor128') {
-      camera.position.set(0.2, 5.4, 6.2);
+      camera.position.set(0.2, 5.4, 6.4);
       controls.target.set(0, 0.5, 0);
     } else {
-      camera.position.set(0, 3.6, 7.6);
-      controls.target.set(0, 1.5, 0);
+      camera.position.set(0, 3.7, 8.4);
+      controls.target.set(0, 1.65, 0);
     }
     controls.update();
   };
@@ -77,19 +78,11 @@ export const buildLec6Scene: SceneBuilder = (scene, camera, controls, initialPar
       yBase += 5 * gap + 0.42 + explode * 0.35;
     });
 
-    const baseTag = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.5, 0.55),
-      new THREE.MeshBasicMaterial({ map: createTextTileTexture('GAUSS', '#083344', '#f8fafc', '#38bdf8', 66, '5×4') })
-    );
-    baseTag.position.set(-1.95, 0.3, 1.55);
-    root.add(baseTag);
-
-    const dogTag = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.5, 0.55),
-      new THREE.MeshBasicMaterial({ map: createTextTileTexture('DoG', '#451a03', '#f8fafc', '#f59e0b', 74, '4×4') })
-    );
-    dogTag.position.set(1.95, 0.3, 1.55);
-    root.add(dogTag);
+    const baseTag = createCrispLabelSprite('Gaussian Pyramid', '5 Scales × 4 Octaves', { bg: '#083344', accent: '#38bdf8', width: 2.35 });
+    baseTag.position.set(-1.95, 0.55, 1.75);
+    const dogTag = createCrispLabelSprite('DoG Stack', '4 Levels × 4 Octaves', { bg: '#451a03', accent: '#f59e0b', width: 2.25 });
+    dogTag.position.set(1.95, 0.55, 1.75);
+    root.add(baseTag, dogTag);
   };
 
   const buildExtrema26 = (params: Record<string, unknown>) => {
@@ -132,6 +125,14 @@ export const buildLec6Scene: SceneBuilder = (scene, camera, controls, initialPar
         }
       }
     }
+
+    const lbl = createCrispLabelSprite(
+      res.isExtrema ? 'EXTREMA KEYPOINT ✓' : 'NOT EXTREMA',
+      '26-Neighbor DoG Check',
+      { bg: res.isExtrema ? '#064e3b' : '#7f1d1d', accent: res.isExtrema ? '#34d399' : '#f87171', width: 2.5 }
+    );
+    lbl.position.set(0, 3.85, 0);
+    root.add(lbl);
   };
 
   const buildDescriptor128 = (params: Record<string, unknown>) => {
@@ -185,9 +186,9 @@ export const buildLec6Scene: SceneBuilder = (scene, camera, controls, initialPar
     if (spokes.instanceColor) spokes.instanceColor.needsUpdate = true;
     root.add(spokes);
 
-    const pin = new THREE.Mesh(new THREE.SphereGeometry(0.15, 14, 14), new THREE.MeshBasicMaterial({ color: 0xf43f5e }));
-    pin.position.set(0, 0.32, 0);
-    root.add(pin);
+    const lbl = createCrispLabelSprite('SIFT 128-D Descriptor', `4×4 Sub-Blocks × 8 Bins • Block #${activeBlock + 1}`, { accent: '#38bdf8', width: 2.85 });
+    lbl.position.set(0, 2.1, -2.5);
+    root.add(lbl);
   };
 
   const buildAttacks = (params: Record<string, unknown>) => {
@@ -197,25 +198,34 @@ export const buildLec6Scene: SceneBuilder = (scene, camera, controls, initialPar
     const dstPhoto =
       attack === 'post' ? createForensicPhotoPBR('blurred') : attack === 'hybrid' ? createForensicPhotoPBR('noisy') : origPhoto;
 
-    const src = new THREE.Mesh(new THREE.BoxGeometry(1.75, 2.1, 0.2), createCleanMaterial(0xffffff, { map: origPhoto.map }));
-    src.position.set(-1.9, 1.5, 0);
-    root.add(src);
+    // Real Studio Photo Easels
+    const srcEasel = createStudioEasel(origPhoto.map, { width: 2.25, height: 1.85, borderColor: 0x10b981, centerY: 1.55 });
+    srcEasel.position.set(-2.15, 0, 0);
+    srcEasel.rotation.y = 0.2;
+    root.add(srcEasel);
+    const sLbl = createCrispLabelSprite('Original Region', 'Source Evidence', { bg: '#064e3b', accent: '#34d399', width: 2.0 });
+    sLbl.position.set(-2.15, 3.05, 0);
+    root.add(sLbl);
 
-    const makeDst = (x: number, y: number, color: number, rotZ = 0, scale = 1, rotY = 0) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(1.75 * scale, 2.1 * scale, 0.2), createCleanMaterial(color, { map: dstPhoto.map }));
-      m.position.set(x, y, attack === 'deform' ? 0.35 : 0);
-      m.rotation.set(0, rotY, rotZ);
-      root.add(m);
+    const makeDst = (x: number, y: number, border: number, rotZ = 0, scale = 1, rotY = 0) => {
+      const e = createStudioEasel(dstPhoto.map, { width: 2.25 * scale, height: 1.85 * scale, borderColor: border, centerY: y });
+      e.position.set(x, 0, attack === 'deform' ? 0.35 : 0);
+      e.rotation.set(0, rotY, rotZ);
+      root.add(e);
     };
 
-    if (attack === 'basic') makeDst(1.9, 1.5, 0xffffff, 0, 1, 0);
-    else if (attack === 'geometric') makeDst(1.9, 1.5, 0xfef08a, 0.42, 0.86, 0);
-    else if (attack === 'post') makeDst(1.9, 1.5, 0xbae6fd, 0, 1, 0);
-    else if (attack === 'deform') makeDst(1.9, 1.5, 0xfecdd3, 0.12, 1.0, -0.52);
+    if (attack === 'basic') makeDst(2.15, 1.55, 0x38bdf8, 0, 1, -0.2);
+    else if (attack === 'geometric') makeDst(2.15, 1.55, 0xf59e0b, 0.28, 0.86, -0.15);
+    else if (attack === 'post') makeDst(2.15, 1.55, 0x0ea5e9, 0, 1, -0.2);
+    else if (attack === 'deform') makeDst(2.15, 1.55, 0xf43f5e, 0.08, 0.96, -0.52);
     else if (attack === 'multi') {
-      makeDst(1.1, 1.9, 0xa7f3d0, 0.18, 0.65, 0);
-      makeDst(2.65, 1.1, 0xfde68a, -0.28, 0.65, 0);
-    } else makeDst(1.9, 1.5, 0xfda4af, -0.35, 0.82, -0.38);
+      makeDst(1.25, 1.75, 0x10b981, 0.14, 0.65, -0.1);
+      makeDst(3.05, 1.25, 0xf59e0b, -0.2, 0.65, -0.2);
+    } else makeDst(2.15, 1.55, 0xf43f5e, -0.25, 0.82, -0.38);
+
+    const dLbl = createCrispLabelSprite(`Attack: ${attack.toUpperCase()}`, 'Copy-Move Variant', { bg: '#7f1d1d', accent: '#fbbf24', width: 2.25 });
+    dLbl.position.set(2.15, 3.05, 0);
+    root.add(dLbl);
   };
 
   const apply = (params: Record<string, unknown>) => {

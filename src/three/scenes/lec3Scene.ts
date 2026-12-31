@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { SceneBuilder } from '../../components/ThreeViewport';
 import { clearGroup, createCleanMaterial, createRaySegment, createStudioFloor } from '../sceneUtils';
 import { createIrisPBR, createSiliconWaferPBR } from '../pbrTextures';
+import { createCrispLabelSprite, createStudioSoftbox } from '../forensicsModels';
 
 export const buildLec3Scene: SceneBuilder = (scene, camera, controls, initialParams) => {
   scene.add(createStudioFloor(11));
@@ -10,19 +11,19 @@ export const buildLec3Scene: SceneBuilder = (scene, camera, controls, initialPar
 
   let activeMode = '';
   let activeCompositeFake: boolean | null = null;
-  let eyeLightOrb: THREE.Mesh | null = null;
+  let eyeLightRig: THREE.Group | null = null;
   let eyeSpotlight: THREE.PointLight | null = null;
   let eyeRay: THREE.Mesh | null = null;
 
   const setDefaultCamera = (mode: string) => {
     if (mode === 'chromatic') {
-      camera.position.set(5.2, 3.8, 6.2);
+      camera.position.set(5.4, 3.8, 6.4);
       controls.target.set(0, 1.35, 0);
     } else if (mode === 'bayer') {
-      camera.position.set(4.6, 4.9, 5.4);
+      camera.position.set(4.6, 4.9, 5.6);
       controls.target.set(0, 0.9, 0);
     } else {
-      camera.position.set(0.2, 2.25, 5.9);
+      camera.position.set(0.2, 2.25, 6.1);
       controls.target.set(0, 1.48, 0);
     }
     controls.update();
@@ -31,7 +32,7 @@ export const buildLec3Scene: SceneBuilder = (scene, camera, controls, initialPar
   const buildChromatic = (params: Record<string, unknown>) => {
     clearGroup(root);
     activeCompositeFake = null;
-    eyeLightOrb = null;
+    eyeLightRig = null;
     eyeSpotlight = null;
     eyeRay = null;
 
@@ -41,13 +42,13 @@ export const buildLec3Scene: SceneBuilder = (scene, camera, controls, initialPar
 
     const wafer = createSiliconWaferPBR();
     const sensor = new THREE.Mesh(
-      new THREE.BoxGeometry(5.8, 0.16, 5.8),
-      new THREE.MeshStandardMaterial({ map: wafer.map, bumpMap: wafer.bumpMap, bumpScale: 0.02, roughness: 0.5, metalness: 0.35 })
+      new THREE.BoxGeometry(5.8, 0.18, 5.8),
+      new THREE.MeshStandardMaterial({ map: wafer.map, bumpMap: wafer.bumpMap, bumpScale: 0.02, roughness: 0.5, metalness: 0.38 })
     );
-    sensor.position.set(0, 0.08, 0);
+    sensor.position.set(0, 0.09, 0);
     root.add(sensor);
 
-    // Lightweight InstancedMesh of 100 aberration vectors
+    // 100 Instanced aberration vectors
     const N = 10;
     const total = N * N;
     const shafts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.032, 0.026, 1), createCleanMaterial(0xffffff), total);
@@ -66,13 +67,13 @@ export const buildLec3Scene: SceneBuilder = (scene, camera, controls, initialPar
         const len = isTamper ? 0.38 : Math.max(0.06, Math.min(0.4, Math.hypot(gx, gz) * 0.13));
         const yaw = isTamper ? Math.atan2(-1, -1) : Math.atan2(gx, gz);
 
-        dummy.position.set(gx, 0.2, gz);
+        dummy.position.set(gx, 0.21, gz);
         dummy.rotation.set(0, yaw, 0);
         dummy.scale.set(1, 1, len);
         dummy.updateMatrix();
         shafts.setMatrixAt(idx, dummy.matrix);
 
-        dummy.position.set(gx + Math.sin(yaw) * (len * 0.52), 0.2, gz + Math.cos(yaw) * (len * 0.52));
+        dummy.position.set(gx + Math.sin(yaw) * (len * 0.52), 0.21, gz + Math.cos(yaw) * (len * 0.52));
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
         heads.setMatrixAt(idx, dummy.matrix);
@@ -90,22 +91,37 @@ export const buildLec3Scene: SceneBuilder = (scene, camera, controls, initialPar
     root.add(shafts, heads);
 
     if (tamperBlock) {
-      const hl = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.04, 1.75), new THREE.MeshBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.25 }));
-      hl.position.set(1.5, 0.18, 1.5);
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.04, 1.75), new THREE.MeshBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.26 }));
+      hl.position.set(1.5, 0.19, 1.5);
       root.add(hl);
     }
 
-    // Clean translucent glass lens (no heavy transmission pass)
+    // Real Cutaway Anodized Camera Optical Lens Barrel holding curved glass lens
     const lensGeo = new THREE.SphereGeometry(2.0, 32, 20);
     lensGeo.scale(1, 0.18, 1);
-    const lens = new THREE.Mesh(lensGeo, createCleanMaterial(0xbae6fd, { opacity: 0.36, roughness: 0.18, metalness: 0.1 }));
+    const lens = new THREE.Mesh(lensGeo, createCleanMaterial(0xbae6fd, { opacity: 0.36, roughness: 0.16, metalness: 0.12 }));
     lens.position.set(0, 2.55, 0);
     root.add(lens);
 
-    const mount = new THREE.Mesh(new THREE.TorusGeometry(2.02, 0.05, 10, 48), createCleanMaterial(0x475569, { metalness: 0.6, roughness: 0.4 }));
-    mount.rotation.x = Math.PI / 2;
-    mount.position.set(0, 2.55, 0);
-    root.add(mount);
+    const barrel = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.14, 2.14, 0.54, 40, 1, true),
+      createCleanMaterial(0x1e293b, { metalness: 0.65, roughness: 0.36 })
+    );
+    barrel.position.set(0, 2.55, 0);
+    const focusRing = new THREE.Mesh(new THREE.TorusGeometry(2.15, 0.06, 12, 48), createCleanMaterial(0x38bdf8, { metalness: 0.72, roughness: 0.28 }));
+    focusRing.rotation.x = Math.PI / 2;
+    focusRing.position.set(0, 2.75, 0);
+    const lowerRing = new THREE.Mesh(new THREE.TorusGeometry(2.15, 0.055, 10, 48), createCleanMaterial(0x64748b, { metalness: 0.7, roughness: 0.32 }));
+    lowerRing.rotation.x = Math.PI / 2;
+    lowerRing.position.set(0, 2.34, 0);
+    root.add(barrel, focusRing, lowerRing);
+
+    // 4 Corner optical stand rods
+    [[-2.0, -2.0], [2.0, -2.0], [-2.0, 2.0], [2.0, 2.0]].forEach(([rx, rz]) => {
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 2.25, 8), createCleanMaterial(0x475569, { metalness: 0.65, roughness: 0.35 }));
+      rod.position.set(rx, 1.25, rz);
+      root.add(rod);
+    });
 
     const lensCenter = new THREE.Vector3(0, 2.55, 0);
     const entryStart = new THREE.Vector3(-Math.sin(theta) * 2.25, 2.55 + Math.cos(theta) * 2.25, 0);
@@ -121,12 +137,22 @@ export const buildLec3Scene: SceneBuilder = (scene, camera, controls, initialPar
     const bDot = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 14), new THREE.MeshBasicMaterial({ color: 0x3b82f6 }));
     bDot.position.copy(blueHit);
     root.add(rDot, bDot);
+
+    const lLbl = createCrispLabelSprite('Optical Lens Assembly', 'Red vs Blue Shift', { accent: '#38bdf8', width: 2.35 });
+    lLbl.position.set(0, 3.45, 0);
+    const sLbl = createCrispLabelSprite('CMOS Silicon Sensor', tamperBlock ? 'Spliced Shift Detected!' : 'Consistent Field', {
+      bg: tamperBlock ? '#7f1d1d' : '#0f172a',
+      accent: tamperBlock ? '#f87171' : '#38bdf8',
+      width: 2.3,
+    });
+    sLbl.position.set(2.55, 0.72, 2.45);
+    root.add(lLbl, sLbl);
   };
 
   const buildBayer = (params: Record<string, unknown>) => {
     clearGroup(root);
     activeCompositeFake = null;
-    eyeLightOrb = null;
+    eyeLightRig = null;
     eyeSpotlight = null;
     eyeRay = null;
 
@@ -171,7 +197,7 @@ export const buildLec3Scene: SceneBuilder = (scene, camera, controls, initialPar
 
         const tile = new THREE.Mesh(
           new THREE.BoxGeometry(0.64, 0.12, 0.64),
-          createCleanMaterial(color, { opacity: 0.72, emissive: isTampered ? color : 0x000000, emissiveIntensity: isTampered ? 0.35 : 0 })
+          createCleanMaterial(color, { opacity: 0.74, emissive: isTampered ? color : 0x000000, emissiveIntensity: isTampered ? 0.35 : 0 })
         );
         tile.position.set(x, 1.65, z);
         root.add(tile);
@@ -189,6 +215,16 @@ export const buildLec3Scene: SceneBuilder = (scene, camera, controls, initialPar
         }
       }
     }
+
+    const cfaLbl = createCrispLabelSprite('RGB Bayer CFA Filter', '50% Green • 25% R • 25% B', { accent: '#10b981', width: 2.55 });
+    cfaLbl.position.set(0, 2.55, 0);
+    const pdLbl = createCrispLabelSprite('Sensor Photodiodes', tamper ? 'Pattern Broken!' : '144 Micro-Sites', {
+      bg: tamper ? '#7f1d1d' : '#0f172a',
+      accent: tamper ? '#f87171' : '#94a3b8',
+      width: 2.15,
+    });
+    pdLbl.position.set(2.45, 0.65, 2.25);
+    root.add(cfaLbl, pdLbl);
   };
 
   const buildEye3D = (compositeFake: boolean) => {
@@ -200,7 +236,6 @@ export const buildLec3Scene: SceneBuilder = (scene, camera, controls, initialPar
       const group = new THREE.Group();
       group.position.set(x, 1.52, 0);
 
-      // Keep clearcoat strictly on the cornea so real specular white dot demonstrates Lec 3 concept!
       const sclera = new THREE.Mesh(
         new THREE.SphereGeometry(1.12, 36, 26),
         new THREE.MeshPhysicalMaterial({
@@ -221,32 +256,36 @@ export const buildLec3Scene: SceneBuilder = (scene, camera, controls, initialPar
       root.add(makeEyeball(-1.55));
       root.add(makeEyeball(1.55));
       const fakePos = new THREE.Vector3(3.15, 2.55, 2.35);
-      const fakeOrb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 16), new THREE.MeshBasicMaterial({ color: 0xf43f5e }));
-      fakeOrb.position.copy(fakePos);
-      root.add(fakeOrb);
-      root.add(createRaySegment(fakePos, new THREE.Vector3(1.55, 1.52, 0.9), 0.02, 0xf43f5e, 0.55));
+      const fakeLamp = createStudioSoftbox({ color: 0xf43f5e, scale: 0.8 });
+      fakeLamp.position.copy(fakePos);
+      fakeLamp.lookAt(1.55, 1.52, 0.9);
+      root.add(fakeLamp);
+      root.add(createRaySegment(fakePos, new THREE.Vector3(1.55, 1.52, 0.9), 0.022, 0xf43f5e, 0.65));
       const fakeLight = new THREE.PointLight(0xffccd5, 36, 10);
       fakeLight.position.copy(fakePos);
       root.add(fakeLight);
+      const fLbl = createCrispLabelSprite('Conflicting Lamp!', 'Composite Fake Proof', { bg: '#7f1d1d', accent: '#f87171', width: 2.2 });
+      fLbl.position.set(3.15, 3.2, 2.35);
+      root.add(fLbl);
     } else {
       root.add(makeEyeball(0));
     }
 
-    eyeLightOrb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 16), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+    eyeLightRig = createStudioSoftbox({ color: 0xfef08a, scale: 0.85 });
     eyeSpotlight = new THREE.PointLight(0xfffbeb, 50, 14);
     eyeRay = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1, 6), new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.55 }));
-    root.add(eyeLightOrb, eyeSpotlight, eyeRay);
+    root.add(eyeLightRig, eyeSpotlight, eyeRay);
   };
 
-  // Fast-path: moving light sliders NEVER rebuilds eyeball geometry!
   const updateEyeLight = (params: Record<string, unknown>) => {
-    if (!eyeLightOrb || !eyeSpotlight || !eyeRay) return;
+    if (!eyeLightRig || !eyeSpotlight || !eyeRay) return;
     const az = THREE.MathUtils.degToRad(Number(params.lightAzimuth ?? -38));
     const el = THREE.MathUtils.degToRad(Number(params.lightElevation ?? 32));
     const r = 3.2;
     const pos = new THREE.Vector3(Math.sin(az) * Math.cos(el) * r, 1.52 + Math.sin(el) * r, Math.cos(az) * Math.cos(el) * r);
     const target = new THREE.Vector3(Boolean(params.compositeFake) ? -1.55 : 0, 1.52, 0.9);
-    eyeLightOrb.position.copy(pos);
+    eyeLightRig.position.copy(pos);
+    eyeLightRig.lookAt(target);
     eyeSpotlight.position.copy(pos);
 
     const dir = new THREE.Vector3().subVectors(target, pos);

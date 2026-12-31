@@ -8,6 +8,7 @@ import {
   createTextTileTexture,
 } from '../sceneUtils';
 import { createBrushedMetalPBR } from '../pbrTextures';
+import { createCrispLabelSprite, createMagnifyingLoupe } from '../forensicsModels';
 import {
   DEFAULT_GLCM_IMAGE,
   DEFAULT_LBP_IMAGE,
@@ -27,13 +28,13 @@ export const buildLec4Scene: SceneBuilder = (scene, camera, controls, initialPar
 
   const setDefaultCamera = (mode: string) => {
     if (mode === 'glcm') {
-      camera.position.set(0.3, 5.8, 8.6);
+      camera.position.set(0.3, 5.8, 8.8);
       controls.target.set(0.25, 0.7, 0);
     } else if (mode === 'lbp') {
-      camera.position.set(0, 5.6, 6.8);
+      camera.position.set(0, 5.6, 7.0);
       controls.target.set(0, 0.65, 0);
     } else {
-      camera.position.set(0.2, 5.8, 8.4);
+      camera.position.set(0.2, 5.8, 8.6);
       controls.target.set(0.2, 0.75, 0);
     }
     controls.update();
@@ -140,6 +141,12 @@ export const buildLec4Scene: SceneBuilder = (scene, camera, controls, initialPar
       mid.y += 1.55;
       root.add(createCurveTube(srcMid, mid, dstBar, 0x38bdf8, 0.03, 0.85));
     }
+
+    const l1 = createCrispLabelSprite('Input 5×5 Image', `Angle θ = ${angle}°`, { accent: '#10b981', width: 2.1 });
+    l1.position.set(leftX, 2.35, -2.15);
+    const l2 = createCrispLabelSprite('GLCM Matrix 3×3', showNorm ? 'Normalized P(i,j)' : 'Pair Frequency', { accent: '#38bdf8', width: 2.15 });
+    l2.position.set(rightX, 2.35, -1.9);
+    root.add(l1, l2);
   };
 
   const buildLBP = (params: Record<string, unknown>) => {
@@ -160,9 +167,7 @@ export const buildLec4Scene: SceneBuilder = (scene, camera, controls, initialPar
         const nb = res.neighbors.find((n) => n.r === r && n.c === c);
         const h = 0.25 + val * 0.16;
 
-        let color = 0x1e293b;
-        let bg = '#0f172a';
-        let border = '#334155';
+        let color = 0x1e293b, bg = '#0f172a', border = '#334155';
         let sub: string | undefined;
 
         if (isCenter) {
@@ -187,15 +192,19 @@ export const buildLec4Scene: SceneBuilder = (scene, camera, controls, initialPar
       }
     }
 
-    const pts = res.neighbors.map((nb) => {
-      const h = 0.25 + nb.value * 0.16;
-      return new THREE.Vector3(nb.c * step - half, 0.14 + h + 0.16, nb.r * step - half);
-    });
+    const pts = res.neighbors.map((nb) => new THREE.Vector3(nb.c * step - half, 0.14 + 0.25 + nb.value * 0.16 + 0.16, nb.r * step - half));
     for (let i = 0; i < pts.length - 1; i++) {
       const mid = pts[i].clone().lerp(pts[i + 1], 0.5);
       mid.y += 0.2;
       root.add(createCurveTube(pts[i], mid, pts[i + 1], 0xfbbf24, 0.03));
     }
+
+    const loupe = createMagnifyingLoupe({ rimColor: 0xfbbf24, scale: 0.72 });
+    loupe.position.set(2.9, 1.45, -1.65);
+    root.add(loupe);
+    const lLbl = createCrispLabelSprite('LBP 3×3 Ring', `Decimal = ${res.decimal}`, { bg: '#451a03', accent: '#fbbf24', width: 2.25 });
+    lLbl.position.set(0, 2.55, -2.55);
+    root.add(lLbl);
   };
 
   const buildSobel = (params: Record<string, unknown>) => {
@@ -280,6 +289,12 @@ export const buildLec4Scene: SceneBuilder = (scene, camera, controls, initialPar
     const mid = fromP.clone().lerp(toP, 0.5);
     mid.y += 1.45;
     root.add(createCurveTube(fromP, mid, toP, 0xfbbf24, 0.032, 0.88));
+
+    const l1 = createCrispLabelSprite('Sobel 3×3 Window', `Center (${wr + 1},${wc + 1})`, { bg: '#4c0519', accent: '#fb7185', width: 2.2 });
+    l1.position.set(leftX, 2.35, -2.15);
+    const l2 = createCrispLabelSprite(`Output: ${layer}`, layer === 'G' ? `Threshold T = ${res.thresholdT.toFixed(1)}` : 'Edge Response', { accent: '#38bdf8', width: 2.15 });
+    l2.position.set(rightX, 2.35, -1.9);
+    root.add(l1, l2);
   };
 
   const apply = (params: Record<string, unknown>) => {

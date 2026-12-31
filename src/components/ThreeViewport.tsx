@@ -41,6 +41,15 @@ interface ThreeViewportProps {
   showTopViewToggle?: boolean;
 }
 
+function resolvePickMeta(obj: THREE.Object3D | null): PickEvent | null {
+  let cur: THREE.Object3D | null = obj;
+  while (cur) {
+    if (cur.userData?.pick) return cur.userData.pick as PickEvent;
+    cur = cur.parent;
+  }
+  return null;
+}
+
 export function ThreeViewport({
   sceneKey,
   builder,
@@ -92,9 +101,13 @@ export function ThreeViewport({
     keyLight.position.set(6, 11, 8);
     scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight(0xcbd5e1, 0.55);
+    const fillLight = new THREE.DirectionalLight(0xcbd5e1, 0.62);
     fillLight.position.set(-7, 5, -6);
     scene.add(fillLight);
+
+    const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.34);
+    rimLight.position.set(0, 4, -10);
+    scene.add(rimLight);
 
     const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 100);
     camera.position.set(6, 5, 8);
@@ -115,19 +128,23 @@ export function ThreeViewport({
     let downX = 0;
     let downY = 0;
 
-    const getPickHit = (e: PointerEvent): THREE.Intersection | null => {
+    const getPickHit = (e: PointerEvent): { meta: PickEvent; instanceId?: number } | null => {
       const rect = renderer.domElement.getBoundingClientRect();
       pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
 
-      const pickables: THREE.Object3D[] = [];
+      const pickRoots: THREE.Object3D[] = [];
       scene.traverse((obj) => {
-        if (obj.userData?.pick) pickables.push(obj);
+        if (obj.userData?.pick) pickRoots.push(obj);
       });
-      if (pickables.length === 0) return null;
-      const hits = raycaster.intersectObjects(pickables, false);
-      return hits.length > 0 ? hits[0] : null;
+      if (pickRoots.length === 0) return null;
+      const hits = raycaster.intersectObjects(pickRoots, true);
+      for (const hit of hits) {
+        const meta = resolvePickMeta(hit.object);
+        if (meta) return { meta, instanceId: hit.instanceId };
+      }
+      return null;
     };
 
     const onPointerDown = (e: PointerEvent) => {
@@ -146,8 +163,7 @@ export function ThreeViewport({
       if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return;
       const hit = getPickHit(e);
       if (!hit) return;
-      const meta = hit.object.userData.pick as PickEvent;
-      onPickRef.current({ ...meta, instanceId: hit.instanceId });
+      onPickRef.current({ ...hit.meta, instanceId: hit.instanceId });
     };
 
     renderer.domElement.addEventListener('pointerdown', onPointerDown);

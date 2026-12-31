@@ -8,7 +8,15 @@ import {
   createStudioFloor,
   createTextTileTexture,
 } from '../sceneUtils';
-import { createBrushedMetalPBR } from '../pbrTextures';
+import { createBrushedMetalPBR, createForensicPhotoPBR } from '../pbrTextures';
+import {
+  createCrispLabelSprite,
+  createHashEngineChip,
+  createPadlock,
+  createPhysicalKey,
+  createSecurityGate,
+  createStudioEasel,
+} from '../forensicsModels';
 import {
   DEFAULT_DWT_ALPHA,
   DEFAULT_DWT_IMAGE,
@@ -43,8 +51,8 @@ export const buildLec2Scene: SceneBuilder = (scene, camera, controls, initialPar
       camera.position.set(0, 4.4, 8.6);
       controls.target.set(0, 1.15, 0);
     } else {
-      camera.position.set(0, 3.8, 8.6);
-      controls.target.set(0, 1.25, 0);
+      camera.position.set(0, 3.8, 9.2);
+      controls.target.set(0, 1.35, 0);
     }
     controls.update();
   };
@@ -82,6 +90,18 @@ export const buildLec2Scene: SceneBuilder = (scene, camera, controls, initialPar
       }
       root.add(plane);
     }
+
+    const lsbLbl = createCrispLabelSprite(
+      jpegAttack ? 'LSB DESTROYED!' : 'Bit 0 — LSB Plane',
+      jpegAttack ? 'Lossy JPEG Compression' : embed ? 'Hidden Watermark Bits' : 'Original Pixel Bits',
+      { bg: jpegAttack ? '#7f1d1d' : '#064e3b', accent: jpegAttack ? '#f87171' : '#34d399', width: 2.35 }
+    );
+    lsbLbl.position.set(2.45, 0.72, 1.5);
+    root.add(lsbLbl);
+
+    const msbLbl = createCrispLabelSprite('Bit 7 — MSB Plane', 'Visual Structure', { accent: '#38bdf8', width: 2.0 });
+    msbLbl.position.set(2.45, 3.5, 1.5);
+    root.add(msbLbl);
 
     if (jpegAttack) {
       const shards = new THREE.InstancedMesh(
@@ -129,14 +149,8 @@ export const buildLec2Scene: SceneBuilder = (scene, camera, controls, initialPar
         const y = 0.56 + b * 0.42;
 
         const cubeColor = isLSB
-          ? jpegAttack
-            ? 0xf43f5e
-            : embed
-            ? 0x10b981
-            : 0xf59e0b
-          : isOne
-          ? 0x06b6d4
-          : 0x1e293b;
+          ? jpegAttack ? 0xf43f5e : embed ? 0x10b981 : 0xf59e0b
+          : isOne ? 0x06b6d4 : 0x1e293b;
 
         const tex = createTextTileTexture(
           bitChar,
@@ -170,11 +184,11 @@ export const buildLec2Scene: SceneBuilder = (scene, camera, controls, initialPar
     const showWatermarked = Boolean(params.dwtShowWatermarked ?? true);
     const res = solveDWT(img, wm, alpha);
 
-    const bands: { name: string; mat: number[][]; baseMat?: number[][]; cx: number; cz: number; color: number; bg: string; scale: number }[] = [
-      { name: showWatermarked ? "LL'" : 'LL', mat: showWatermarked ? res.LLWatermarked : res.LLRound, baseMat: res.LLRound, cx: -2.0, cz: -1.8, color: 0x10b981, bg: '#064e3b', scale: 0.025 },
-      { name: 'HL', mat: res.HLRound, cx: 2.0, cz: -1.8, color: 0x38bdf8, bg: '#083344', scale: 0.26 },
-      { name: 'LH', mat: res.LHRound, cx: -2.0, cz: 1.8, color: 0xf59e0b, bg: '#451a03', scale: 0.26 },
-      { name: 'HH', mat: res.HHRound, cx: 2.0, cz: 1.8, color: 0xf43f5e, bg: '#4c0519', scale: 0.26 },
+    const bands: { name: string; sub: string; mat: number[][]; baseMat?: number[][]; cx: number; cz: number; color: number; bg: string; scale: number }[] = [
+      { name: showWatermarked ? "LL' (Watermarked)" : 'LL (Approx)', sub: 'Low Frequency', mat: showWatermarked ? res.LLWatermarked : res.LLRound, baseMat: res.LLRound, cx: -2.0, cz: -1.8, color: 0x10b981, bg: '#064e3b', scale: 0.025 },
+      { name: 'HL (Vertical)', sub: 'High-Low Band', mat: res.HLRound, cx: 2.0, cz: -1.8, color: 0x38bdf8, bg: '#083344', scale: 0.26 },
+      { name: 'LH (Horizontal)', sub: 'Low-High Band', mat: res.LHRound, cx: -2.0, cz: 1.8, color: 0xf59e0b, bg: '#451a03', scale: 0.26 },
+      { name: 'HH (Diagonal)', sub: 'High-High Band', mat: res.HHRound, cx: 2.0, cz: 1.8, color: 0xf43f5e, bg: '#4c0519', scale: 0.26 },
     ];
 
     bands.forEach((band) => {
@@ -185,11 +199,12 @@ export const buildLec2Scene: SceneBuilder = (scene, camera, controls, initialPar
       plate.position.set(band.cx, 0.08, band.cz);
       root.add(plate);
 
-      const tag = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.95, 0.5),
-        new THREE.MeshBasicMaterial({ map: createTextTileTexture(band.name, band.bg, '#f8fafc', `#${band.color.toString(16).padStart(6, '0')}`, 110) })
-      );
-      tag.position.set(band.cx, 0.42, band.cz + 1.5);
+      const tag = createCrispLabelSprite(band.name, band.sub, {
+        bg: band.bg,
+        accent: `#${band.color.toString(16).padStart(6, '0')}`,
+        width: 1.95,
+      });
+      tag.position.set(band.cx, 0.58, band.cz + 1.55);
       root.add(tag);
 
       for (let r = 0; r < 2; r++) {
@@ -263,56 +278,76 @@ export const buildLec2Scene: SceneBuilder = (scene, camera, controls, initialPar
     if (pnInst.instanceColor) pnInst.instanceColor.needsUpdate = true;
     root.add(origInst, pnInst);
 
-    const baseLine = new THREE.Mesh(
-      new THREE.BoxGeometry(n * spacing, 0.03, 0.9),
-      createCleanMaterial(0x334155, { opacity: 0.45 })
-    );
-    baseLine.position.set(0, 0.5, 0);
-    root.add(baseLine);
+    const oLbl = createCrispLabelSprite('Original Signal', '', { accent: '#38bdf8', width: 1.85 });
+    oLbl.position.set(startX - 1.25, 1.0, -1.15);
+    const pLbl = createCrispLabelSprite('PN Sequence', '', { accent: '#f59e0b', width: 1.6 });
+    pLbl.position.set(startX - 1.25, 0.9, 0);
+    const wLbl = createCrispLabelSprite('Watermarked', '', { accent: '#10b981', width: 1.7 });
+    wLbl.position.set(startX - 1.25, 1.0, 1.15);
+    root.add(oLbl, pLbl, wLbl);
   };
 
   const buildSignature = (params: Record<string, unknown>) => {
     clearGroup(root);
     animatedItems = [];
     const tamper = Boolean(params.sigTamper ?? false);
+    const photo = createForensicPhotoPBR(tamper ? 'spliced' : 'original');
 
-    const imgColor = tamper ? 0xf43f5e : 0x38bdf8;
-    const imgSlab = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.85, 0.25), createCleanMaterial(imgColor));
-    imgSlab.position.set(-3.4, 1.25, 0);
-    root.add(imgSlab);
+    // 1. Real Studio Photo Easel
+    const easel = createStudioEasel(photo.map, { width: 1.9, height: 1.25, borderColor: tamper ? 0xf43f5e : 0x38bdf8, centerY: 1.25 });
+    easel.position.set(-3.45, 0, 0);
+    easel.rotation.y = 0.25;
+    root.add(easel);
+    const imgLbl = createCrispLabelSprite(tamper ? 'Edited Image' : 'Original Image', tamper ? '1-Pixel Altered!' : 'Authentic Pixels', {
+      bg: tamper ? '#7f1d1d' : '#083344',
+      accent: tamper ? '#f87171' : '#38bdf8',
+      width: 2.0,
+    });
+    imgLbl.position.set(-3.45, 2.55, 0);
+    root.add(imgLbl);
 
-    const imgBadge = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.15, 0.7),
-      new THREE.MeshBasicMaterial({ map: createTextTileTexture(tamper ? 'EDITED' : 'IMAGE', tamper ? '#4c0519' : '#083344', '#f8fafc', tamper ? '#f43f5e' : '#38bdf8', 64) })
-    );
-    imgBadge.position.set(-3.4, 1.25, 0.14);
-    root.add(imgBadge);
+    // 2. Real Silicon Hash Engine Chip
+    const chip = createHashEngineChip({ accent: tamper ? 0xf43f5e : 0xf59e0b, scale: 1.05 });
+    chip.position.set(-1.1, 0.9, 0);
+    root.add(chip);
+    animatedItems.push(chip);
+    const hLbl = createCrispLabelSprite('SHA Hash Engine', tamper ? 'Digest Changed!' : 'Fixed-Length Hash', {
+      bg: tamper ? '#7f1d1d' : '#78350f',
+      accent: tamper ? '#f87171' : '#fbbf24',
+      width: 2.05,
+    });
+    hLbl.position.set(-1.1, 2.15, 0);
+    root.add(hLbl);
 
-    const hashCube = new THREE.Mesh(new THREE.OctahedronGeometry(0.65, 0), createCleanMaterial(tamper ? 0xf43f5e : 0xf59e0b, { roughness: 0.3 }));
-    hashCube.position.set(-1.1, 1.25, 0);
-    root.add(hashCube);
-    animatedItems.push(hashCube);
+    // 3. Real Metallic Padlock + Golden Signing Key
+    const lock = createPadlock({ locked: !tamper, color: tamper ? 0xef4444 : 0xf59e0b, scale: 1.05 });
+    lock.position.set(1.2, 0.65, 0);
+    root.add(lock);
+    const key = createPhysicalKey({ color: 0xfbbf24, scale: 0.95 });
+    key.position.set(1.2, 1.75, 0.2);
+    root.add(key);
+    animatedItems.push(key);
+    const sLbl = createCrispLabelSprite('Digital Signature', 'Signed with Private Key', { accent: '#fbbf24', width: 2.15 });
+    sLbl.position.set(1.2, 2.5, 0);
+    root.add(sLbl);
 
-    const seal = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.14, 14, 32), createCleanMaterial(0xfbbf24, { metalness: 0.65, roughness: 0.3 }));
-    seal.position.set(1.2, 1.25, 0);
-    root.add(seal);
-
+    // 4. Real Verification Security Gate
     const gateColor = tamper ? 0xf43f5e : 0x10b981;
-    const gate = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.9, 0.3), createCleanMaterial(gateColor, { opacity: 0.5 }));
-    gate.position.set(3.4, 1.25, 0);
+    const gate = createSecurityGate({ statusColor: gateColor, scale: 0.95 });
+    gate.position.set(3.45, 0, 0);
     root.add(gate);
+    const gLbl = createCrispLabelSprite(tamper ? 'VERIFY: FAIL ✗' : 'VERIFY: MATCH ✓', tamper ? 'Tamper Detected' : 'Integrity Verified', {
+      bg: tamper ? '#7f1d1d' : '#064e3b',
+      accent: tamper ? '#f87171' : '#34d399',
+      width: 2.1,
+    });
+    gLbl.position.set(3.45, 2.55, 0);
+    root.add(gLbl);
 
-    const statusBadge = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.05, 0.72),
-      new THREE.MeshBasicMaterial({ map: createTextTileTexture(tamper ? 'FAIL' : 'MATCH', tamper ? '#4c0519' : '#064e3b', '#f8fafc', tamper ? '#f43f5e' : '#10b981', 72) })
-    );
-    statusBadge.position.set(3.4, 1.25, 0.18);
-    root.add(statusBadge);
-
-    root.add(createRaySegment(new THREE.Vector3(-2.6, 1.25, 0), new THREE.Vector3(2.8, 1.25, 0), 0.032, gateColor, 0.7));
-    root.add(createCurveTube(new THREE.Vector3(-2.6, 1.25, 0), new THREE.Vector3(-1.9, 1.85, 0), new THREE.Vector3(-1.55, 1.25, 0), 0x38bdf8, 0.028));
-    root.add(createCurveTube(new THREE.Vector3(-0.5, 1.25, 0), new THREE.Vector3(0.35, 1.9, 0), new THREE.Vector3(0.75, 1.25, 0), 0xf59e0b, 0.028));
-    root.add(createCurveTube(new THREE.Vector3(1.8, 1.25, 0), new THREE.Vector3(2.4, 1.9, 0), new THREE.Vector3(2.8, 1.25, 0), gateColor, 0.028));
+    root.add(createRaySegment(new THREE.Vector3(-2.45, 1.15, 0), new THREE.Vector3(2.8, 1.15, 0), 0.032, gateColor, 0.65));
+    root.add(createCurveTube(new THREE.Vector3(-2.45, 1.25, 0), new THREE.Vector3(-1.8, 1.85, 0), new THREE.Vector3(-1.5, 1.15, 0), 0x38bdf8, 0.028));
+    root.add(createCurveTube(new THREE.Vector3(-0.5, 1.15, 0), new THREE.Vector3(0.35, 1.85, 0), new THREE.Vector3(0.85, 1.15, 0), 0xf59e0b, 0.028));
+    root.add(createCurveTube(new THREE.Vector3(1.65, 1.15, 0), new THREE.Vector3(2.25, 1.85, 0), new THREE.Vector3(2.75, 1.15, 0), gateColor, 0.028));
   };
 
   const apply = (params: Record<string, unknown>) => {
@@ -334,7 +369,7 @@ export const buildLec2Scene: SceneBuilder = (scene, camera, controls, initialPar
     update: apply,
     animate: (elapsed) => {
       animatedItems.forEach((item, idx) => {
-        if (activeMode === 'signature') item.rotation.y = elapsed * 0.85;
+        if (activeMode === 'signature') item.rotation.y = elapsed * (idx === 0 ? 0.55 : 0.95);
         else if (activeMode === 'lsb') item.rotation.z = Math.sin(elapsed * 2 + idx) * 0.06 + 0.1;
       });
     },

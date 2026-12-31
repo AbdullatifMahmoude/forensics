@@ -6,9 +6,16 @@ import {
   createCleanMaterial,
   createLine,
   createStudioFloor,
-  createTextTileTexture,
 } from '../sceneUtils';
 import { createBrushedMetalPBR, createWoodCratePBR } from '../pbrTextures';
+import {
+  createArchitecturalHouse,
+  createCrispLabelSprite,
+  createDslrCamera,
+  createLampColumn,
+  createSculptedVase,
+  createStudioSoftbox,
+} from '../forensicsModels';
 import {
   LEC7_ZIGZAG_MATRIX,
   LENA_DCT_F,
@@ -27,19 +34,19 @@ export const buildLec7Scene: SceneBuilder = (scene, camera, controls, initialPar
 
   const setDefaultCamera = (mode: string) => {
     if (mode === 'vanishing') {
-      camera.position.set(0.2, 6.2, 7.6);
-      controls.target.set(0, 0.6, 0);
+      camera.position.set(0.2, 6.2, 8.2);
+      controls.target.set(0, 0.7, 0);
     } else if (mode === 'reflection') {
-      camera.position.set(4.5, 3.2, 6.6);
+      camera.position.set(4.6, 3.3, 6.9);
       controls.target.set(0, 1.0, 0);
     } else if (mode === 'shadow') {
-      camera.position.set(3.5, 4.8, 7.2);
+      camera.position.set(3.8, 4.8, 7.6);
       controls.target.set(0, 0.8, 0);
     } else if (mode === 'dct') {
-      camera.position.set(5.4, 5.2, 6.2);
+      camera.position.set(5.4, 5.2, 6.4);
       controls.target.set(0, 0.6, 0);
     } else {
-      camera.position.set(0, 4.4, 9.2);
+      camera.position.set(0, 4.4, 9.6);
       controls.target.set(0, 1.1, 0);
     }
     controls.update();
@@ -69,12 +76,20 @@ export const buildLec7Scene: SceneBuilder = (scene, camera, controls, initialPar
     floor.position.y = 0.02;
     root.add(floor);
 
+    // Real Architectural House + Wooden Crate + DSLR Camera on Tripod
+    const house = createArchitecturalHouse({ scale: 1.0 });
+    house.position.set(-1.35, 0.02, -0.35);
+    root.add(house);
+
     const crateMat = new THREE.MeshStandardMaterial({ map: wood.map, roughnessMap: wood.roughnessMap, bumpMap: wood.bumpMap, bumpScale: 0.02, roughness: 0.75 });
-    const c1 = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.95, 0.95), crateMat);
-    c1.position.set(-1.3, 0.49, 0.7);
-    const c2 = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.95, 0.95), crateMat);
-    c2.position.set(1.2, 0.49, -0.5);
-    root.add(c1, c2);
+    const c2 = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.92, 0.92), crateMat);
+    c2.position.set(1.25, 0.48, -0.45);
+    root.add(c2);
+
+    const cam = createDslrCamera({ withTripod: true, scale: 0.72 });
+    cam.position.set(0, 0.02, 2.35);
+    cam.rotation.y = Math.PI;
+    root.add(cam);
 
     const vp1 = new THREE.Vector3(-3.6, 0.09, -2.5);
     const vp2 = new THREE.Vector3(3.6, 0.09, -2.5);
@@ -95,55 +110,80 @@ export const buildLec7Scene: SceneBuilder = (scene, camera, controls, initialPar
     trueCenter.position.set(0, 0.07, -0.15);
     root.add(trueCenter);
 
-    const orthoDot = new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 16), new THREE.MeshBasicMaterial({ color: tampered ? 0xf43f5e : 0xfbbf24 }));
+    const orthoDot = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 14), new THREE.MeshBasicMaterial({ color: tampered ? 0xf43f5e : 0xfbbf24 }));
     orthoDot.position.copy(ortho);
     root.add(orthoDot);
+
+    const vp1L = createCrispLabelSprite('VP1', '', { accent: '#fbbf24', width: 1.1 });
+    vp1L.position.set(-3.6, 0.72, -2.5);
+    const vp2L = createCrispLabelSprite('VP2', '', { accent: '#fbbf24', width: 1.1 });
+    vp2L.position.set(3.6, 0.72, -2.5);
+    const oL = createCrispLabelSprite(
+      tampered ? 'Principal Pt SHIFTED!' : 'Principal Point (OK)',
+      'Orthocenter Check',
+      { bg: tampered ? '#7f1d1d' : '#064e3b', accent: tampered ? '#f87171' : '#34d399', width: 2.3 }
+    );
+    oL.position.set(ortho.x, 2.25, ortho.z);
+    root.add(vp1L, vp2L, oL);
   };
 
   const buildReflection = (params: Record<string, unknown>) => {
     clearGroup(root);
     const tampered = Boolean(params.refTampered ?? false);
-    const wood = createWoodCratePBR();
     const metal = createBrushedMetalPBR('#2a3242', '#526078', 71);
 
-    // Lightweight translucent tinted mirror glass (zero secondary render pass!)
+    // Real Framed Standing Studio Mirror
     const mirror = new THREE.Mesh(
       new THREE.PlaneGeometry(5.6, 2.7),
-      createCleanMaterial(0x93c5fd, { opacity: 0.28, roughness: 0.25, metalness: 0.35 })
+      createCleanMaterial(0x93c5fd, { opacity: 0.28, roughness: 0.22, metalness: 0.35 })
     );
     mirror.position.set(0, 1.4, -0.18);
     root.add(mirror);
 
     const frame = new THREE.Mesh(
-      new THREE.BoxGeometry(5.85, 2.95, 0.1),
-      new THREE.MeshStandardMaterial({ map: metal.map, roughnessMap: metal.roughnessMap, metalness: 0.45, roughness: 0.5 })
+      new THREE.BoxGeometry(5.9, 3.0, 0.12),
+      new THREE.MeshStandardMaterial({ map: metal.map, roughnessMap: metal.roughnessMap, metalness: 0.48, roughness: 0.48 })
     );
     frame.position.set(0, 1.4, -0.25);
     root.add(frame);
 
-    const crateMat = new THREE.MeshStandardMaterial({ map: wood.map, roughnessMap: wood.roughnessMap, roughness: 0.75 });
-    const refMat = new THREE.MeshStandardMaterial({ map: wood.map, transparent: true, opacity: 0.5, roughness: 0.75 });
+    // Real Sculpted Vase & DSLR Camera in front + Reflections behind mirror
+    const vaseReal = createSculptedVase({ color: 0xd97706, scale: 1.05 });
+    vaseReal.position.set(-1.35, 0, 1.45);
+    const vaseRefl = createSculptedVase({ color: 0xd97706, opacity: 0.5, scale: 1.05 });
+    vaseRefl.position.set(-1.35, 0, -1.8);
 
-    const real1 = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.9), crateMat);
-    real1.position.set(-1.35, 0.46, 1.45);
-    const refl1 = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.9), refMat);
-    refl1.position.set(-1.35, 0.46, -1.8);
-
-    const real2 = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.9), crateMat);
-    real2.position.set(1.25, 0.46, 1.45);
-    const refl2 = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.9), refMat);
-    refl2.position.set(tampered ? 2.15 : 1.25, 0.46, -1.8);
-    root.add(real1, refl1, real2, refl2);
+    const camReal = createDslrCamera({ withTripod: false, scale: 0.95 });
+    camReal.position.set(1.25, 0, 1.45);
+    camReal.rotation.y = Math.PI;
+    const camRefl = createDslrCamera({ withTripod: false, scale: 0.95 });
+    camRefl.position.set(tampered ? 2.25 : 1.25, 0, -1.8);
+    camRefl.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const m = (obj as THREE.Mesh).material as THREE.MeshStandardMaterial;
+        m.transparent = true;
+        m.opacity = 0.5;
+      }
+    });
+    root.add(vaseReal, vaseRefl, camReal, camRefl);
 
     const converge = new THREE.Vector3(0, 2.7, -4.4);
-    root.add(createLine(new THREE.Vector3(-1.35, 0.92, 1.45), converge, 0xfbbf24));
-    root.add(createLine(new THREE.Vector3(1.25, 0.92, 1.45), tampered ? new THREE.Vector3(2.9, 2.6, -4.4) : converge, tampered ? 0xf43f5e : 0xfbbf24));
-    root.add(createLine(new THREE.Vector3(-1.35, 0.92, -1.8), converge, 0x38bdf8, true));
-    root.add(createLine(refl2.position.clone().add(new THREE.Vector3(0, 0.46, 0)), converge, tampered ? 0xf43f5e : 0x38bdf8, true));
+    root.add(createLine(new THREE.Vector3(-1.35, 1.05, 1.45), converge, 0xfbbf24));
+    root.add(createLine(new THREE.Vector3(1.25, 0.72, 1.45), tampered ? new THREE.Vector3(2.9, 2.6, -4.4) : converge, tampered ? 0xf43f5e : 0xfbbf24));
+    root.add(createLine(new THREE.Vector3(-1.35, 1.05, -1.8), converge, 0x38bdf8, true));
+    root.add(createLine(camRefl.position.clone().add(new THREE.Vector3(0, 0.72, 0)), converge, tampered ? 0xf43f5e : 0x38bdf8, true));
 
     const vpDot = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 14), new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
     vpDot.position.copy(converge);
     root.add(vpDot);
+
+    const mLbl = createCrispLabelSprite(
+      tampered ? 'Reflection MISALIGNED!' : 'Mirror Reflection Converges ✓',
+      'Vanishing Point Check',
+      { bg: tampered ? '#7f1d1d' : '#064e3b', accent: tampered ? '#f87171' : '#34d399', width: 2.75 }
+    );
+    mLbl.position.set(0, 3.35, -0.2);
+    root.add(mLbl);
   };
 
   const buildShadow = (params: Record<string, unknown>) => {
@@ -151,25 +191,26 @@ export const buildLec7Scene: SceneBuilder = (scene, camera, controls, initialPar
     const tampered = Boolean(params.shadowTampered ?? false);
     const sunAz = THREE.MathUtils.degToRad(Number(params.sunAzimuth ?? 35));
     const sunPos = new THREE.Vector3(Math.sin(sunAz) * 4.4, 3.65, Math.cos(sunAz) * 3.2 - 1.5);
-    const metal = createBrushedMetalPBR('#273142', '#4c5b75', 83);
 
-    const sunOrb = new THREE.Mesh(new THREE.SphereGeometry(0.3, 18, 18), new THREE.MeshBasicMaterial({ color: 0xfde047 }));
-    sunOrb.position.copy(sunPos);
-    root.add(sunOrb);
+    // Sculpted Studio Sun/Lamp Softbox Fixture
+    const sunFixture = createStudioSoftbox({ color: 0xfde047, scale: 1.05 });
+    sunFixture.position.copy(sunPos);
+    sunFixture.lookAt(0, 0, 0);
+    root.add(sunFixture);
+    const sLbl = createCrispLabelSprite('Light / Sun Source', '', { bg: '#422006', accent: '#facc15', width: 2.0 });
+    sLbl.position.set(sunPos.x, sunPos.y + 0.65, sunPos.z);
+    root.add(sLbl);
 
-    const addPillar = (x: number, z: number, height: number, isFake: boolean) => {
-      const p = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.24, 0.28, height, 18),
-        new THREE.MeshStandardMaterial({ map: metal.map, roughnessMap: metal.roughnessMap, color: isFake ? 0xf43f5e : 0xcbd5e1, roughness: 0.45 })
-      );
-      p.position.set(x, height / 2, z);
-      root.add(p);
+    const addColumn = (x: number, z: number, height: number, isFake: boolean) => {
+      const col = createLampColumn({ height, isFake });
+      col.position.set(x, 0, z);
+      root.add(col);
 
       const dir = isFake ? new THREE.Vector3(0.95, 0, -0.4).normalize() : new THREE.Vector3(x - sunPos.x, 0, z - sunPos.z).normalize();
       const shadowLen = height * 1.15;
       const tip = new THREE.Vector3(x + dir.x * shadowLen, 0.04, z + dir.z * shadowLen);
 
-      const shadow = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.02, shadowLen), new THREE.MeshBasicMaterial({ color: 0x020617, transparent: true, opacity: 0.78 }));
+      const shadow = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.02, shadowLen), new THREE.MeshBasicMaterial({ color: 0x020617, transparent: true, opacity: 0.78 }));
       shadow.position.set(x + dir.x * (shadowLen / 2), 0.02, z + dir.z * (shadowLen / 2));
       shadow.rotation.y = Math.atan2(dir.x, dir.z);
       root.add(shadow);
@@ -179,12 +220,15 @@ export const buildLec7Scene: SceneBuilder = (scene, camera, controls, initialPar
         root.add(createLine(new THREE.Vector3(x, height, z), sunPos, 0xfbbf24, true, 0.75));
       } else {
         root.add(createLine(new THREE.Vector3(x, height, z), new THREE.Vector3(x - dir.x * 3.8, height + 1.8, z - dir.z * 3.8), 0xf43f5e, true, 0.9));
+        const fLbl = createCrispLabelSprite('Inconsistent Shadow!', 'Inserted Object Proof', { bg: '#7f1d1d', accent: '#f87171', width: 2.25 });
+        fLbl.position.set(x, height + 0.85, z);
+        root.add(fLbl);
       }
     };
 
-    addPillar(-1.6, 0.5, 1.4, false);
-    addPillar(0.2, 1.1, 1.1, false);
-    addPillar(1.8, 0.2, 1.3, tampered);
+    addColumn(-1.6, 0.5, 1.4, false);
+    addColumn(0.2, 1.1, 1.1, false);
+    addColumn(1.8, 0.2, 1.3, tampered);
   };
 
   const buildDCT = (params: Record<string, unknown>) => {
@@ -250,6 +294,14 @@ export const buildLec7Scene: SceneBuilder = (scene, camera, controls, initialPar
       head.position.copy(pts[pts.length - 1]);
       root.add(head);
     }
+
+    const lbl = createCrispLabelSprite(
+      showZigZag ? 'DCT 8×8 Zig-Zag Scan' : `Quantized DCT (Scale ${scale.toFixed(1)}×)`,
+      'Green=DC • Red=High Freq',
+      { accent: '#38bdf8', width: 2.7 }
+    );
+    lbl.position.set(0, 3.25, -2.2);
+    root.add(lbl);
   };
 
   const buildDoubleJPEG = (params: Record<string, unknown>) => {
@@ -297,27 +349,19 @@ export const buildLec7Scene: SceneBuilder = (scene, camera, controls, initialPar
     if (doubleInst.instanceColor) doubleInst.instanceColor.needsUpdate = true;
     root.add(singleInst, doubleInst);
 
-    const sLabel = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.75, 0.5),
-      new THREE.MeshBasicMaterial({ map: createTextTileTexture(`Single (${stepA})`, '#083344', '#f8fafc', '#38bdf8', 44) })
+    const sLabel = createCrispLabelSprite(`Single JPEG (${stepA})`, 'Baseline Histogram', { bg: '#083344', accent: '#38bdf8', width: 2.35 });
+    sLabel.position.set(-4.35, 1.35, -0.95);
+    const dLabel = createCrispLabelSprite(
+      `Double JPEG (${stepB}→${stepA})`,
+      res.artifactType === 'empty-bins' ? 'Empty Bins Artifact!' : res.artifactType === 'double-peaks' ? 'Periodic Double Peaks!' : 'Same Step (Aligned)',
+      {
+        bg: res.artifactType === 'empty-bins' ? '#7f1d1d' : res.artifactType === 'double-peaks' ? '#78350f' : '#064e3b',
+        accent: res.artifactType === 'empty-bins' ? '#f87171' : res.artifactType === 'double-peaks' ? '#fbbf24' : '#34d399',
+        width: 2.55,
+      }
     );
-    sLabel.position.set(-4.1, 0.45, -1.6);
-    root.add(sLabel);
-
-    const dLabel = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.1, 0.5),
-      new THREE.MeshBasicMaterial({
-        map: createTextTileTexture(
-          `Double (${stepB}→${stepA})`,
-          res.artifactType === 'empty-bins' ? '#4c0519' : res.artifactType === 'double-peaks' ? '#451a03' : '#064e3b',
-          '#f8fafc',
-          res.artifactType === 'empty-bins' ? '#f43f5e' : res.artifactType === 'double-peaks' ? '#f59e0b' : '#10b981',
-          40
-        ),
-      })
-    );
-    dLabel.position.set(-4.0, 0.45, 1.55);
-    root.add(dLabel);
+    dLabel.position.set(-4.35, 1.35, 0.85);
+    root.add(sLabel, dLabel);
   };
 
   const apply = (params: Record<string, unknown>) => {
