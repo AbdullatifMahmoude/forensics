@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Pause, Play, RotateCcw } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Eye, EyeOff, Pause, Play, RotateCcw } from 'lucide-react';
 import type { SolverId } from '../data/lectures';
 import { ThreeViewport, type PickEvent, type SceneBuilder } from './ThreeViewport';
 import { buildLec2Scene } from '../three/scenes/lec2Scene';
@@ -62,6 +62,7 @@ interface ProblemSolverStudioProps {
 
 export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSolverStudioProps) {
   const [mobileExpanded, setMobileExpanded] = useState(false);
+  const [hide3dMobile, setHide3dMobile] = useState(false);
   const [autoScan, setAutoScan] = useState(false);
 
   const [lsbPixels, setLsbPixels] = useState<Matrix2D>(cloneMat(DEFAULT_LSB_PIXELS));
@@ -377,7 +378,7 @@ export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSol
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row-reverse gap-2.5 sm:gap-3.5 overflow-hidden">
         <div
           className={`relative w-full lg:w-[56%] lg:h-full shrink-0 rounded-[22px] sm:rounded-[26px] overflow-hidden border border-[var(--border)] transition-[height] duration-200 ${
-            mobileExpanded ? 'h-[60%]' : 'h-[40%]'
+            hide3dMobile ? 'hidden lg:block' : mobileExpanded ? 'h-[60%]' : 'h-[40%]'
           }`}
           style={{ boxShadow: 'var(--shadow-card)' }}
         >
@@ -402,6 +403,14 @@ export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSol
               <p className="text-[11px] text-[var(--text-subtle)]">انقر على الخلايا في الـ 3D أو عدّل الأرقام مباشرةً</p>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setHide3dMobile((v) => !v)}
+                className="lg:hidden flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-semibold bg-[var(--surface)] text-[var(--text-primary)] border border-[var(--border)] cursor-pointer"
+              >
+                {hide3dMobile ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                {hide3dMobile ? 'إظهار 3D' : 'إخفاء 3D'}
+              </button>
               {canAutoScan && (
                 <button
                   type="button"
@@ -485,6 +494,27 @@ export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSol
                     </tbody>
                   </table>
                 </div>
+                <StepsCard
+                  title="خطوات الحل بالتفصيل (م2 — LSB)"
+                  steps={[
+                    {
+                      head: 'تحويل كل بكسل إلى ثنائي (8-bit Binary)',
+                      body: lsbRes.steps.map((s) => `(${s.row},${s.col}): ${s.original}₁₀ = ${s.originalBin}₂`).join('  •  '),
+                    },
+                    {
+                      head: 'استبدال آخر بت (Bit 0 / LSB) فقط ببت العلامة',
+                      body: lsbRes.steps.map((s) => `${s.originalBin.slice(0, 7)}[${s.originalBin[7]}→${s.bit}] = ${s.watermarkedBin}₂`).join('  •  '),
+                    },
+                    {
+                      head: 'التحويل مرة أخرى لعشري وحساب الفرق Δ',
+                      body: lsbRes.steps.map((s) => `${s.watermarkedBin}₂ = ${s.watermarked}₁₀ (Δ = ${s.delta >= 0 ? `+${s.delta}` : s.delta})`).join('  •  '),
+                    },
+                    {
+                      head: 'حساب جودة الصورة (MSE & PSNR)',
+                      body: `MSE = (${lsbRes.steps.map((s) => `(${s.delta})²`).join(' + ')}) / ${lsbRes.steps.length} = ${lsbRes.mse.toFixed(3)}  |  PSNR = ${lsbRes.psnr === null ? '∞ (بلا فرق)' : `10·log10(255² / ${lsbRes.mse.toFixed(3)}) = ${lsbRes.psnr.toFixed(2)} dB`}`,
+                    },
+                  ]}
+                />
               </>
             )}
 
@@ -521,6 +551,27 @@ export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSol
                   <MiniMatCard title="LH" matrix={dwtRes.LHRound} tone="peach" />
                   <MiniMatCard title="HH" matrix={dwtRes.HHRound} tone="rose" />
                 </div>
+                <StepsCard
+                  title="خطوات الحل بالتفصيل (م2 — DWT Haar)"
+                  steps={[
+                    {
+                      head: 'الخطوة 1: معالجة الصفوف — متوسط (a+b)/2 وفرق (a-b)/2',
+                      body: dwtImg.map((row, r) => `صف ${r}: LP=[${(row[0]+row[1])/2}, ${(row[2]+row[3])/2}] , HP=[${(row[0]-row[1])/2}, ${(row[2]-row[3])/2}]`).join(' | '),
+                    },
+                    {
+                      head: 'المصفوفتان الوسيطتان بعد الصفوف (4×2)',
+                      body: `rowLP = ${JSON.stringify(dwtRes.rowLP)}   |   rowHP = ${JSON.stringify(dwtRes.rowHP)}`,
+                    },
+                    {
+                      head: 'الخطوة 2: معالجة الأعمدة لإخراج الحزم الأربع (LL, HL, LH, HH)',
+                      body: `LL[0,0]=(${dwtRes.rowLP[0][0]}+${dwtRes.rowLP[1][0]})/2 = ${dwtRes.LL[0][0]} ≈ ${dwtRes.LLRound[0][0]} • HL[0,0]=(${dwtRes.rowLP[0][0]}-${dwtRes.rowLP[1][0]})/2 = ${dwtRes.HL[0][0]} ≈ ${dwtRes.HLRound[0][0]} • LH[0,0]=(${dwtRes.rowHP[0][0]}+${dwtRes.rowHP[1][0]})/2 = ${dwtRes.LH[0][0]} ≈ ${dwtRes.LHRound[0][0]} • HH[0,0]=(${dwtRes.rowHP[0][0]}-${dwtRes.rowHP[1][0]})/2 = ${dwtRes.HH[0][0]} ≈ ${dwtRes.HHRound[0][0]}`,
+                    },
+                    {
+                      head: `الخطوة 3: التضمين في حزمة التقريب LL' = LL + ${dwtAlpha}·W`,
+                      body: [0, 1].flatMap((r) => [0, 1].map((c) => `LL'(${r},${c}) = ${dwtRes.LLRound[r][c]} + ${dwtAlpha}×(${dwtWm[r][c]}) = ${dwtRes.LLWatermarked[r][c]}`)).join('  •  '),
+                    },
+                  ]}
+                />
               </>
             )}
 
@@ -566,6 +617,23 @@ export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSol
                     Correlation = <span className="font-mono-num font-bold text-[var(--text-primary)]">{ssRes.correlation.toFixed(2)}</span> ← Detected W = <span className="font-mono-num font-bold" style={{ color: 'var(--pastel-mint-accent)' }}>{ssRes.detectedW > 0 ? '+1' : '-1'}</span>
                   </p>
                 </div>
+                <StepsCard
+                  title="خطوات الحل بالتفصيل (م2 — Spread-Spectrum)"
+                  steps={[
+                    {
+                      head: 'الخطوة 1: تطبيق المعادلة لكل عنصر X\'(i) = X(i) + α·W·PN(i)',
+                      body: ssRes.signal.map((x, i) => `X'[${i}] = ${x} + ${ssAlpha}×(${ssW})×(${ssRes.pn[i]}) = ${ssRes.watermarked[i]}`).join('  •  '),
+                    },
+                    {
+                      head: 'الخطوة 2: استخراج العلامة بالارتباط (Correlation)',
+                      body: `Corr = (1/${ssRes.signal.length}) × Σ[(X'[i] − X[i]) × PN[i]] = (${ssRes.watermarked.map((xp, i) => `(${xp - ssRes.signal[i]})×(${ssRes.pn[i]})`).join(' + ')}) / ${ssRes.signal.length} = ${ssRes.correlation.toFixed(2)}`,
+                    },
+                    {
+                      head: 'الخطوة 3: قرار الاستخراج (Sign Rule)',
+                      body: `بما أن Corr = ${ssRes.correlation.toFixed(2)} ${ssRes.correlation >= 0 ? '≥ 0 إذن W = +1' : '< 0 إذن W = -1'}`,
+                    },
+                  ]}
+                />
               </>
             )}
 
@@ -623,6 +691,27 @@ export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSol
                   <StatBadge label="Homogeneity" value={glcmRes.homogeneity.toFixed(4)} tone="sky" />
                   <div className="col-span-2"><StatBadge label="Correlation" value={glcmRes.correlation.toFixed(4)} tone="neutral" /></div>
                 </div>
+                <StepsCard
+                  title="خطوات الحل بالتفصيل (م4 — GLCM)"
+                  steps={[
+                    {
+                      head: `الخطوة 1: الإزاحة والعدد الكلي للأزواج (θ = ${glcmAngle}°)`,
+                      body: `عدد الأزواج N = ${glcmRes.totalPairs} زوجًا (${glcmAngle === 135 ? 'd=(+1,+1) ← 4×4=16' : glcmAngle === 45 ? 'd=(-1,+1) ← 4×4=16' : glcmAngle === 0 ? 'd=(0,+1) ← 5×4=20' : 'd=(-1,0) ← 4×5=20'}).`,
+                    },
+                    {
+                      head: 'الخطوة 2: التطبيع Nd(i,j) = Pd(i,j) / N',
+                      body: [0, 1, 2].flatMap((i) => [0, 1, 2].filter((j) => glcmRes.raw[i][j] > 0).map((j) => `N(${i},${j})=${glcmRes.raw[i][j]}/${glcmRes.totalPairs}=${glcmRes.normalized[i][j].toFixed(4)}`)).join(' • '),
+                    },
+                    {
+                      head: 'الخطوة 3: Energy & Contrast & Homogeneity (المقام خطي |i-j|)',
+                      body: `Energy = Σ N² = ${glcmRes.energy.toFixed(4)}  |  Contrast = Σ (i-j)²·N = ${glcmRes.contrast.toFixed(4)}  |  Homogeneity = Σ N/(1+|i-j|) = ${glcmRes.homogeneity.toFixed(4)}`,
+                    },
+                    {
+                      head: 'الخطوة 4: Entropy & المتوسطات والانحراف المعياري لـ Correlation',
+                      body: `Entropy = −Σ N·log₂(N) = ${glcmRes.entropy.toFixed(4)} bits  |  μx=${glcmRes.muX.toFixed(4)}, μy=${glcmRes.muY.toFixed(4)}, σx=${glcmRes.sigmaX.toFixed(4)}, σy=${glcmRes.sigmaY.toFixed(4)} ⇒ Corr = ${glcmRes.correlation.toFixed(4)}`,
+                    },
+                  ]}
+                />
               </>
             )}
 
@@ -683,6 +772,19 @@ export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSol
                 </div>
 
                 <MiniMatCard title="تعديل قيم الصورة 5×5" matrix={lbpImg} editable onEdit={(r, c, v) => updateCell(setLbpImg, r, c, v, 0, 9)} />
+                <StepsCard
+                  title="خطوات الحل بالتفصيل (م4 — LBP)"
+                  steps={[
+                    {
+                      head: `الخطوة 1: المركز (${lbpCenterR},${lbpCenterC}) = ${lbpRes.centerVal} ومقارنة 8 جيران مع عقارب الساعة`,
+                      body: lbpRes.neighbors.map((n) => `${n.bitLabel}: ${n.value}${n.isPad ? '(pad)' : ''} ${n.bit === 1 ? '≥' : '<'} ${lbpRes.centerVal} → ${n.bit}`).join('  •  '),
+                    },
+                    {
+                      head: 'الخطوة 2: تجميع البتات الثنائية وضربها في الأوزان',
+                      body: `Binary = ${lbpRes.binary}₂  |  Decimal = ${lbpRes.neighbors.filter((n) => n.bit === 1).map((n) => n.weight).join(' + ') || '0'} = ${lbpRes.decimal}`,
+                    },
+                  ]}
+                />
               </>
             )}
 
@@ -732,6 +834,27 @@ export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSol
                   ملاحظة دقيقة: في سلايد م4 ص31 سقطت إشارة السالب سهواً من <span className="font-mono-num font-bold">Gy(2,0)</span> فكُتبت 5 بدلاً من <span className="font-mono-num font-bold">-5</span>، لكن <span className="font-mono-num">|G| ≈ 5</span> صحيحة ومطابقة.
                 </p>
                 <MiniMatCard title="مصفوفة الدخل 5×5" matrix={sobelImg} editable onEdit={(r, c, v) => updateCell(setSobelImg, r, c, v, 0, 20)} />
+                <StepsCard
+                  title="خطوات الحل بالتفصيل (م4 — Sobel)"
+                  steps={[
+                    {
+                      head: 'الخطوة 1: أبعاد الخرج بدون Padding',
+                      body: `new_size = n − f + 1 = ${sobelImg.length} − 3 + 1 = ${sobelRes.outputSize}×${sobelRes.outputSize}`,
+                    },
+                    {
+                      head: `الخطوة 2: حاصل الضرب النقطي عند النافذة (${Math.floor(sobelWinIdx / 3)},${sobelWinIdx % 3})`,
+                      body: `Gx = ${sobelRes.details[sobelWinIdx].gxTerms} = ${sobelRes.details[sobelWinIdx].gx}  |  Gy = ${sobelRes.details[sobelWinIdx].gyTerms} = ${sobelRes.details[sobelWinIdx].gy}`,
+                    },
+                    {
+                      head: 'الخطوة 3: شدة التدرج |G|',
+                      body: `|G| = √((${sobelRes.details[sobelWinIdx].gx})² + (${sobelRes.details[sobelWinIdx].gy})²) = ${sobelRes.details[sobelWinIdx].gExact.toFixed(2)} ≈ ${sobelRes.details[sobelWinIdx].gRound}  (Manhattan = ${sobelRes.details[sobelWinIdx].gAbs})`,
+                    },
+                    {
+                      head: 'الخطوة 4: العتبة T والقرار (شرط صارم > T)',
+                      body: `T = round(${sobelRes.sumRound} / 9) = round(${sobelRes.meanExact.toFixed(2)}) = ${sobelRes.thresholdT}  ⇒  ${sobelRes.details[sobelWinIdx].gRound} ${sobelRes.details[sobelWinIdx].gRound > sobelRes.thresholdT ? `> ${sobelRes.thresholdT} → حافة (1)` : `≤ ${sobelRes.thresholdT} → ليست حافة (0)`}`,
+                    },
+                  ]}
+                />
               </>
             )}
 
@@ -767,6 +890,23 @@ export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSol
                     <StatBadge label="Bin (8)" value={`#${siftGrad.bin8 + 1}`} tone="neutral" />
                   </div>
                 </div>
+                <StepsCard
+                  title="خطوات الحل بالتفصيل (م6 — SIFT)"
+                  steps={[
+                    {
+                      head: 'الخطوة 1: فحص النقطة القصوى مع 26 جارًا (8 + 9 + 9)',
+                      body: `المركز = ${siftExtrema.centerValue} • أكبر جار = ${siftExtrema.maxNeighbor} • أصغر جار = ${siftExtrema.minNeighbor} ⇒ ${siftExtrema.isLocalMax ? 'أكبر من الكل (Local Max ✓)' : siftExtrema.isLocalMin ? 'أصغر من الكل (Local Min ✓)' : 'ليست نقطة قصوى (Not Extrema)'}`,
+                    },
+                    {
+                      head: 'الخطوة 2: حساب المشتقات dx و dy والشدة m(x,y)',
+                      body: `dx = ${siftDxPos} − ${siftDxNeg} = ${siftGrad.dx}  |  dy = ${siftDyPos} − ${siftDyNeg} = ${siftGrad.dy}  ⇒  m = √((${siftGrad.dx})² + (${siftGrad.dy})²) = ${siftGrad.magnitude.toFixed(2)}`,
+                    },
+                    {
+                      head: 'الخطوة 3: الزاوية θ وتحديد الخانة (36 للتوجيه / 8 للواصف)',
+                      body: `θ = atan2(${siftGrad.dy}, ${siftGrad.dx}) = ${siftGrad.thetaDeg.toFixed(1)}°  |  Bin(36, 10°) = floor(${siftGrad.thetaDeg.toFixed(1)}/10)+1 = #${siftGrad.bin36 + 1}  |  Bin(8, 45°) = #${siftGrad.bin8 + 1} (متجه 4×4×8 = 128 بُعدًا)`,
+                    },
+                  ]}
+                />
               </>
             )}
 
@@ -810,6 +950,31 @@ export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSol
                       <StatBadge label="Empty Bins" value={String(djRes.emptyInteriorBins)} tone="rose" />
                       <StatBadge label="Peak Ratio" value={`${djRes.peakRatio.toFixed(2)}×`} tone="peach" />
                     </div>
+                    <StepsCard
+                      title={`خطوات تتبّع Double JPEG (b=${djB} → a=${djA})`}
+                      steps={[
+                        {
+                          head: 'تتبّع القيم c = 0..9 لمعرفة سبب ظهور الفجوات أو القمم المزدوجة',
+                          body: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+                            .map((c) => {
+                              const q1 = Math.floor(c / djB);
+                              const deq = q1 * djB;
+                              const q2 = Math.floor(deq / djA);
+                              return `${c}→⌊${c}/${djB}⌋=${q1}→×${djB}=${deq}→⌊${deq}/${djA}⌋=${q2}`;
+                            })
+                            .join('  •  '),
+                        },
+                        {
+                          head: 'التشخيص',
+                          body:
+                            djRes.artifactType === 'empty-bins'
+                              ? `تصغير الخطوة (${djB}→${djA}) يترك خانات فارغة منتظمة (Empty Bins = ${djRes.emptyInteriorBins}).`
+                              : djRes.artifactType === 'double-peaks'
+                              ? `تكبير الخطوة (${djB}→${djA}) يكدّس عدة قيم في خانة واحدة (Peak Ratio = ${djRes.peakRatio.toFixed(2)}×).`
+                              : 'الخطوتان متساويتان لذا لا يظهر تشويه دوري.',
+                        },
+                      ]}
+                    />
                   </div>
                 )}
 
@@ -839,6 +1004,19 @@ export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSol
                           <StatBadge label="Zeros" value={`${jqRes.zeroCount}/64`} tone="rose" />
                           <StatBadge label="Avg Error" value={jqRes.avgAbsError.toFixed(1)} tone="peach" />
                         </div>
+                        <StepsCard
+                          title="أمثلة تكميم DCT خطوة بخطوة (Lena 8×8)"
+                          steps={[[0, 0], [0, 1], [1, 0], [1, 1]].map(([r, c]) => {
+                            const f = LENA_DCT_F[r][c];
+                            const q = Math.round(LUMINANCE_Q_TABLE[r][c] * qScale);
+                            const qv = jqRes.fHat[r][c];
+                            const deq = jqRes.fTilde[r][c];
+                            return {
+                              head: `الخلية (${r},${c})${r === 0 && c === 0 ? ' — DC' : ' — AC'}`,
+                              body: `F' = round(${f} / ${q}) = ${qv}  |  F̃ = ${qv} × ${q} = ${deq}  |  Error = ${f - deq}`,
+                            };
+                          })}
+                        />
                       </>
                     )}
                   </div>
@@ -859,6 +1037,23 @@ export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSol
                     <div className="bg-[var(--surface-card)] border border-[var(--border)] rounded-xl p-2 text-[11px] font-mono-num text-center text-[var(--text-muted)]">
                       4:2:0 • 640×480 → U,V: {yuvRes.uvWidth}×{yuvRes.uvHeight} (Saving {yuvRes.savingPercent}%)
                     </div>
+                    <StepsCard
+                      title="خطوات تحويل RGB → YUV و 4:2:0"
+                      steps={[
+                        {
+                          head: 'حساب السطوع Y',
+                          body: `Y = 0.299(${yuvR}) + 0.587(${yuvG}) + 0.114(${yuvB}) = ${yuvRes.y.toFixed(2)}`,
+                        },
+                        {
+                          head: 'حساب مركبات اللون U و V',
+                          body: `U = B − Y = ${yuvB} − ${yuvRes.y.toFixed(2)} = ${yuvRes.u.toFixed(2)}  |  V = R − Y = ${yuvR} − ${yuvRes.y.toFixed(2)} = ${yuvRes.v.toFixed(2)}`,
+                        },
+                        {
+                          head: 'توفير الذاكرة في 4:2:0 (640×480)',
+                          body: `4:4:4 = ${yuvRes.total444.toLocaleString()}  |  4:2:0 = ${yuvRes.yPixels.toLocaleString()} + 2×${yuvRes.uvPixels.toLocaleString()} = ${yuvRes.total420.toLocaleString()}  ⇒  توفير ${yuvRes.savingPercent.toFixed(0)}%`,
+                        },
+                      ]}
+                    />
                   </div>
                 )}
               </>
@@ -947,5 +1142,31 @@ function NumInput({ label, value, onChange }: { label: string; value: number; on
         className="w-full text-center py-1.5 rounded-xl bg-[var(--surface-card)] border border-[var(--border)] text-xs font-mono-num text-[var(--text-primary)]"
       />
     </label>
+  );
+}
+
+function StepsCard({ title, steps }: { title: string; steps: { head: string; body: string }[] }) {
+  return (
+    <div className="bento-subcard rounded-[18px] p-3.5 space-y-2.5">
+      <h3 className="text-[12px] font-bold text-[var(--text-primary)]">{title}</h3>
+      <ol className="space-y-2">
+        {steps.map((st, idx) => (
+          <li key={idx} className="bg-[var(--surface-card)] border border-[var(--border)] rounded-xl p-2.5 space-y-1">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold text-[var(--text-primary)]">
+              <span
+                style={{ backgroundColor: 'var(--pastel-sky)', color: 'var(--pastel-sky-accent)' }}
+                className="w-5 h-5 rounded-full flex items-center justify-center font-mono-num text-[10px] shrink-0"
+              >
+                {idx + 1}
+              </span>
+              <span>{st.head}</span>
+            </div>
+            <p className="text-[11px] font-mono-num text-[var(--text-muted)] leading-relaxed break-words">
+              {st.body}
+            </p>
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }

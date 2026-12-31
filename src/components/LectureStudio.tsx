@@ -333,10 +333,14 @@ export function LectureStudio({
 
       {/* LOCKED BENTO SPLIT-SCREEN */}
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row-reverse gap-2.5 sm:gap-3.5 overflow-hidden">
-        {/* 3D Gallery Stage inside Bento Card */}
+        {/* 3D Gallery Stage inside Bento Card (Auto-collapses on mobile when reading Notes!) */}
         <div
           className={`relative w-full lg:w-[58%] lg:h-full shrink-0 rounded-[22px] sm:rounded-[26px] overflow-hidden border border-[var(--border)] transition-[height] duration-200 ${
-            mobileExpanded ? 'h-[62%]' : 'h-[43%]'
+            panelTab === 'notes'
+              ? 'hidden lg:block'
+              : mobileExpanded
+              ? 'h-[62%]'
+              : 'h-[43%]'
           }`}
           style={{ boxShadow: 'var(--shadow-card)' }}
         >
@@ -399,7 +403,10 @@ export function LectureStudio({
               </button>
               <button
                 type="button"
-                onClick={() => setPanelTab('notes')}
+                onClick={() => {
+                  setMobileExpanded(false);
+                  setPanelTab('notes');
+                }}
                 style={
                   panelTab === 'notes'
                     ? { backgroundColor: 'var(--admin-ink)', color: 'var(--admin-ink-fg)' }
@@ -778,10 +785,29 @@ export function LectureStudio({
                 )}
               </>
             ) : (
-              <div className="space-y-2.5">
+              <div className="space-y-2.5 pb-4">
+                <button
+                  type="button"
+                  onClick={() => setPanelTab('controls')}
+                  className="lg:hidden w-full flex items-center justify-center gap-1.5 py-2 rounded-full border border-[var(--border)] bg-[var(--surface)] text-[12px] font-semibold text-[var(--text-primary)] cursor-pointer"
+                >
+                  <Sliders className="w-3.5 h-3.5" />
+                  العودة لعرض الـ 3D والتحكم التفاعلي
+                </button>
                 <p className="text-[12.5px] text-[var(--text-muted)] leading-relaxed">
                   {lecture.summary}
                 </p>
+                <div
+                  style={{
+                    backgroundColor: 'var(--pastel-peach)',
+                    color: 'var(--pastel-peach-accent)',
+                    borderColor: 'var(--pastel-peach-border)',
+                  }}
+                  className="rounded-[18px] p-3.5 border text-[12px] leading-relaxed"
+                >
+                  <span className="font-bold block mb-1">تنبيه مهم للامتحان:</span>
+                  {lecture.examTrap}
+                </div>
                 {lecture.concepts.map((c, idx) => (
                   <div key={idx} className="bento-subcard rounded-[18px] p-3.5 space-y-1.5">
                     <div className="flex items-baseline justify-between gap-2">
