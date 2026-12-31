@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ChevronLeft, ChevronRight, Pause, Play, RotateCcw } from 'lucide-react';
 import type { SolverId } from '../data/lectures';
-import { ThreeViewport, type SceneBuilder } from './ThreeViewport';
+import { ThreeViewport, type PickEvent, type SceneBuilder } from './ThreeViewport';
 import { buildLec2Scene } from '../three/scenes/lec2Scene';
 import { buildLec4Scene } from '../three/scenes/lec4Scene';
 import { buildLec6Scene } from '../three/scenes/lec6Scene';
@@ -27,6 +27,7 @@ import {
   type Matrix2D,
   SOBEL_KX,
   SOBEL_KY,
+  ZIGZAG_ORDER,
   solveDWT,
   solveDoubleJPEG,
   solveGLCM,
@@ -41,15 +42,15 @@ import {
   solveZigZag,
 } from '../math/forensicsMath';
 
-const SOLVERS: { id: SolverId; label: string; lec: string }[] = [
-  { id: 'lsb', label: 'LSB', lec: 'م2' },
-  { id: 'dwt', label: 'DWT', lec: 'م2' },
-  { id: 'spread', label: 'Spread', lec: 'م2' },
-  { id: 'glcm', label: 'GLCM', lec: 'م4' },
-  { id: 'lbp', label: 'LBP', lec: 'م4' },
-  { id: 'sobel', label: 'Sobel', lec: 'م4' },
-  { id: 'sift', label: 'SIFT', lec: 'م6' },
-  { id: 'jpeg', label: 'JPEG', lec: 'م7' },
+const SOLVERS: { id: SolverId; label: string; short: string; lec: string }[] = [
+  { id: 'lsb', label: 'LSB', short: 'LSB', lec: 'م2' },
+  { id: 'dwt', label: 'DWT', short: 'DWT', lec: 'م2' },
+  { id: 'spread', label: 'Spread', short: 'SS', lec: 'م2' },
+  { id: 'glcm', label: 'GLCM', short: 'GLC', lec: 'م4' },
+  { id: 'lbp', label: 'LBP', short: 'LBP', lec: 'م4' },
+  { id: 'sobel', label: 'Sobel', short: 'SBL', lec: 'م4' },
+  { id: 'sift', label: 'SIFT', short: 'SFT', lec: 'م6' },
+  { id: 'jpeg', label: 'JPEG', short: 'JPG', lec: 'م7' },
 ];
 
 const cloneMat = (m: Matrix2D): Matrix2D => m.map((r) => [...r]);
@@ -61,8 +62,8 @@ interface ProblemSolverStudioProps {
 
 export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSolverStudioProps) {
   const [mobileExpanded, setMobileExpanded] = useState(false);
+  const [autoScan, setAutoScan] = useState(false);
 
-  // Editable states initialized to Dr. Mai's exact slide presets
   const [lsbPixels, setLsbPixels] = useState<Matrix2D>(cloneMat(DEFAULT_LSB_PIXELS));
   const [lsbBits, setLsbBits] = useState(DEFAULT_LSB_BITS);
   const [lsbEmbed, setLsbEmbed] = useState(true);
@@ -112,7 +113,6 @@ export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSol
     return c;
   }, [siftCenterVal]);
 
-  // Memoized solver results
   const lsbRes = useMemo(() => solveLSB(lsbPixels, lsbBits), [lsbPixels, lsbBits]);
   const dwtRes = useMemo(() => solveDWT(dwtImg, dwtWm, dwtAlpha), [dwtImg, dwtWm, dwtAlpha]);
   const ssRes = useMemo(() => solveSpreadSpectrum(ssSignal, ssPN, ssW, ssAlpha), [ssSignal, ssPN, ssW, ssAlpha]);
@@ -120,16 +120,56 @@ export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSol
   const lbpRes = useMemo(() => solveLBP(lbpImg, lbpCenterR, lbpCenterC), [lbpImg, lbpCenterR, lbpCenterC]);
   const sobelRes = useMemo(() => solveSobel(sobelImg), [sobelImg]);
   const siftExtrema = useMemo(() => solveSIFTExtrema(siftCube), [siftCube]);
-  const siftGrad = useMemo(
-    () => solveSIFTGradient(siftDxPos, siftDxNeg, siftDyPos, siftDyNeg),
-    [siftDxPos, siftDxNeg, siftDyPos, siftDyNeg]
-  );
+  const siftGrad = useMemo(() => solveSIFTGradient(siftDxPos, siftDxNeg, siftDyPos, siftDyNeg), [siftDxPos, siftDxNeg, siftDyPos, siftDyNeg]);
   const djRes = useMemo(() => solveDoubleJPEG(djB, djA), [djB, djA]);
   const jqRes = useMemo(() => solveJPEGQuant(LENA_DCT_F, LUMINANCE_Q_TABLE, qScale), [qScale]);
   const zzRes = useMemo(() => solveZigZag(LEC7_ZIGZAG_MATRIX), []);
   const yuvRes = useMemo(() => solveRGBtoYUV(yuvR, yuvG, yuvB, 640, 480), [yuvR, yuvG, yuvB]);
 
+  useEffect(() => {
+    setAutoScan(false);
+  }, [activeSolver]);
+
+  useEffect(() => {
+    if (!autoScan) return;
+    const t = setInterval(() => {
+      if (activeSolver === 'glcm') setGlcmPairIdx((i) => (i + 1) % glcmRes.totalPairs);
+      else if (activeSolver === 'sobel') setSobelWinIdx((i) => (i + 1) % 9);
+      else if (activeSolver === 'jpeg' && jpegSub === 'dct' && dctShowZigZag) {
+        setZzStep((s) => (s >= 63 ? 1 : s + 1));
+      }
+    }, 900);
+    return () => clearInterval(t);
+  }, [autoScan, activeSolver, glcmRes.totalPairs, jpegSub, dctShowZigZag]);
+
+  const canAutoScan =
+    activeSolver === 'glcm' ||
+    activeSolver === 'sobel' ||
+    (activeSolver === 'jpeg' && jpegSub === 'dct' && dctShowZigZag);
+
+  // Bidirectional 3D Raycast click sync!
+  const handlePick = useCallback(
+    (ev: PickEvent) => {
+      if (ev.kind === 'glcm-cell' && typeof ev.i === 'number' && typeof ev.j === 'number') {
+        const idx = glcmRes.pairs.findIndex((p) => p.i === ev.i && p.j === ev.j);
+        if (idx >= 0) setGlcmPairIdx(idx);
+      } else if (ev.kind === 'lbp-cell' && typeof ev.r === 'number' && typeof ev.c === 'number') {
+        setLbpCenterR(ev.r);
+        setLbpCenterC(ev.c);
+      } else if (ev.kind === 'sobel-win' && typeof ev.index === 'number') {
+        setSobelWinIdx(ev.index);
+      } else if (ev.kind === 'dct-cell' && typeof ev.instanceId === 'number') {
+        const r = Math.floor(ev.instanceId / 8);
+        const c = ev.instanceId % 8;
+        const zzIdx = ZIGZAG_ORDER.findIndex(([zr, zc]) => zr === r && zc === c);
+        if (zzIdx >= 0) setZzStep(Math.max(1, zzIdx));
+      }
+    },
+    [glcmRes.pairs]
+  );
+
   const resetActive = () => {
+    setAutoScan(false);
     switch (activeSolver) {
       case 'lsb':
         setLsbPixels(cloneMat(DEFAULT_LSB_PIXELS));
@@ -182,12 +222,12 @@ export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSol
     }
   };
 
-  // Pick 3D scene builder & live params synced to solver
-  const { builder, sceneKey, params, statusPill } = useMemo<{
+  const { builder, sceneKey, params, statusPill, showTop } = useMemo<{
     builder: SceneBuilder;
     sceneKey: string;
     params: Record<string, unknown>;
     statusPill: string;
+    showTop: boolean;
   }>(() => {
     switch (activeSolver) {
       case 'lsb':
@@ -195,7 +235,8 @@ export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSol
           builder: buildLec2Scene,
           sceneKey: 'solver-lec2',
           params: { mode: 'lsb', lsbPixels, lsbBits, embed: lsbEmbed, jpegAttack: false },
-          statusPill: `LSB • Bits: ${lsbRes.bitsUsed} • PSNR: ${lsbRes.psnr ? `${lsbRes.psnr.toFixed(1)} dB` : '∞'}`,
+          statusPill: `LSB • ${lsbRes.bitsUsed} • PSNR ${lsbRes.psnr ? `${lsbRes.psnr.toFixed(1)} dB` : '∞'}`,
+          showTop: false,
         };
       case 'dwt':
         return {
@@ -203,6 +244,7 @@ export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSol
           sceneKey: 'solver-lec2',
           params: { mode: 'dwt', dwtImage: dwtImg, dwtWatermark: dwtWm, dwtAlpha, dwtShowWatermarked: dwtStep >= 2 },
           statusPill: `DWT • α=${dwtAlpha} • LL'=[[${dwtRes.LLWatermarked[0]}],[${dwtRes.LLWatermarked[1]}]]`,
+          showTop: false,
         };
       case 'spread':
         return {
@@ -210,33 +252,31 @@ export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSol
           sceneKey: 'solver-lec2',
           params: { mode: 'spread', ssSignal, ssPN, ssW, ssAlpha },
           statusPill: `Spread-Spectrum • W=${ssW > 0 ? '+1' : '-1'} • Detected=${ssRes.detectedW > 0 ? '+1' : '-1'}`,
+          showTop: false,
         };
       case 'glcm':
         return {
           builder: buildLec4Scene,
           sceneKey: 'solver-lec4',
-          params: {
-            mode: 'glcm',
-            glcmImage: glcmImg,
-            glcmAngle,
-            glcmPairIdx,
-            glcmShowNorm,
-          },
-          statusPill: `GLCM ${glcmAngle}° • Pair ${glcmPairIdx + 1}/${glcmRes.totalPairs} • Hom=${glcmRes.homogeneity.toFixed(4)}`,
+          params: { mode: 'glcm', glcmImage: glcmImg, glcmAngle, glcmPairIdx, glcmShowNorm },
+          statusPill: `GLCM ${glcmAngle}° • انقر على خلية 3×3 • Hom=${glcmRes.homogeneity.toFixed(4)}`,
+          showTop: true,
         };
       case 'lbp':
         return {
           builder: buildLec4Scene,
           sceneKey: 'solver-lec4',
           params: { mode: 'lbp', lbpImage: lbpImg, lbpCenterR, lbpCenterC },
-          statusPill: `LBP (${lbpCenterR},${lbpCenterC}) • ${lbpRes.binary}₂ = ${lbpRes.decimal}`,
+          statusPill: `LBP (${lbpCenterR},${lbpCenterC}) • انقر على أي بكسل • ${lbpRes.decimal}`,
+          showTop: true,
         };
       case 'sobel':
         return {
           builder: buildLec4Scene,
           sceneKey: 'solver-lec4',
           params: { mode: 'sobel', sobelImage: sobelImg, sobelWinIdx, sobelLayer },
-          statusPill: `Sobel (${Math.floor(sobelWinIdx / 3)},${sobelWinIdx % 3}) • T=${sobelRes.thresholdT} • Layer=${sobelLayer}`,
+          statusPill: `Sobel (${Math.floor(sobelWinIdx / 3)},${sobelWinIdx % 3}) • انقر على الناتج • T=${sobelRes.thresholdT}`,
+          showTop: true,
         };
       case 'sift':
         return {
@@ -244,71 +284,25 @@ export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSol
           sceneKey: 'solver-lec6',
           params: { mode: 'extrema26', siftCube },
           statusPill: `SIFT 26-Neighbors • ${siftExtrema.isExtrema ? (siftExtrema.isLocalMax ? 'LOCAL MAX ✓' : 'LOCAL MIN ✓') : 'NOT EXTREMA'}`,
+          showTop: false,
         };
       case 'jpeg':
         return {
           builder: buildLec7Scene,
           sceneKey: 'solver-lec7',
-          params: {
-            mode: jpegSub === 'dct' ? 'dct' : 'double-jpeg',
-            stepB: djB,
-            stepA: djA,
-            qScale,
-            zzStep,
-            dctShowZigZag,
-          },
+          params: { mode: jpegSub === 'dct' ? 'dct' : 'double-jpeg', stepB: djB, stepA: djA, qScale, zzStep, dctShowZigZag },
           statusPill:
             jpegSub === 'dct'
-              ? `JPEG • DC=${zzRes.dc} • Sparsity=${jqRes.sparsityPercent.toFixed(0)}%`
-              : `Double JPEG (${djB}→${djA}) • ${
-                  djRes.artifactType === 'empty-bins'
-                    ? `${djRes.emptyInteriorBins} empty bins`
-                    : djRes.artifactType === 'double-peaks'
-                    ? `Peak ratio ${djRes.peakRatio.toFixed(2)}×`
-                    : 'Single/Identical'
-                }`,
+              ? `JPEG • انقر على عمود DCT • DC=${zzRes.dc}`
+              : `Double JPEG (${djB}→${djA}) • ${djRes.artifactType === 'empty-bins' ? `${djRes.emptyInteriorBins} empty bins` : djRes.artifactType === 'double-peaks' ? `Peak ${djRes.peakRatio.toFixed(2)}×` : 'Identical'}`,
+          showTop: true,
         };
     }
   }, [
-    activeSolver,
-    lsbPixels,
-    lsbBits,
-    lsbEmbed,
-    lsbRes,
-    dwtImg,
-    dwtWm,
-    dwtAlpha,
-    dwtStep,
-    dwtRes,
-    ssSignal,
-    ssPN,
-    ssW,
-    ssAlpha,
-    ssRes,
-    glcmImg,
-    glcmAngle,
-    glcmPairIdx,
-    glcmShowNorm,
-    glcmRes,
-    lbpImg,
-    lbpCenterR,
-    lbpCenterC,
-    lbpRes,
-    sobelImg,
-    sobelWinIdx,
-    sobelLayer,
-    sobelRes,
-    siftCube,
-    siftExtrema,
-    jpegSub,
-    djB,
-    djA,
-    qScale,
-    zzStep,
-    dctShowZigZag,
-    djRes,
-    jqRes,
-    zzRes,
+    activeSolver, lsbPixels, lsbBits, lsbEmbed, lsbRes, dwtImg, dwtWm, dwtAlpha, dwtStep, dwtRes,
+    ssSignal, ssPN, ssW, ssAlpha, ssRes, glcmImg, glcmAngle, glcmPairIdx, glcmShowNorm, glcmRes,
+    lbpImg, lbpCenterR, lbpCenterC, lbpRes, sobelImg, sobelWinIdx, sobelLayer, sobelRes,
+    siftCube, siftExtrema, jpegSub, djB, djA, qScale, zzStep, dctShowZigZag, djRes, zzRes,
   ]);
 
   const updateCell = (
@@ -329,9 +323,38 @@ export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSol
   };
 
   return (
-    <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
-      {/* Solver selector pill strip */}
-      <div className="flex items-center gap-1.5 px-3 py-2 border-b border-slate-800/80 bg-[#090f1d] overflow-x-auto no-scrollbar shrink-0">
+    <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-2.5 sm:gap-3.5 px-2.5 pb-2.5 pt-1 sm:px-5 sm:pb-4 overflow-hidden">
+      {/* Desktop Floating Circular Solver Rail */}
+      <aside className="hidden lg:flex w-[50px] shrink-0 flex-col items-center gap-2 pt-1">
+        {SOLVERS.map((s) => {
+          const active = s.id === activeSolver;
+          return (
+            <div key={s.id} className="group relative flex items-center">
+              <button
+                type="button"
+                onClick={() => onSelectSolver(s.id)}
+                style={active ? { backgroundColor: 'var(--admin-ink)', color: 'var(--admin-ink-fg)' } : undefined}
+                className={`h-10 w-10 rounded-full text-[10px] font-mono-num font-bold transition-all cursor-pointer flex items-center justify-center ${
+                  active
+                    ? 'shadow-md scale-105'
+                    : 'border border-[var(--border)] bg-[var(--admin-circle-bg)] text-[var(--text-muted)] hover:bg-[var(--admin-circle-hover)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {s.short}
+              </button>
+              <span
+                style={{ backgroundColor: 'var(--admin-ink)', color: 'var(--admin-ink-fg)' }}
+                className="pointer-events-none invisible absolute start-[50px] z-50 whitespace-nowrap rounded-full px-3 py-1 text-[11.5px] font-semibold opacity-0 shadow-lg transition-all duration-150 group-hover:visible group-hover:opacity-100"
+              >
+                {s.label} ({s.lec})
+              </span>
+            </div>
+          );
+        })}
+      </aside>
+
+      {/* Mobile Pill Bar */}
+      <div className="flex lg:hidden items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0 pb-0.5">
         {SOLVERS.map((s) => {
           const active = s.id === activeSolver;
           return (
@@ -339,25 +362,24 @@ export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSol
               key={s.id}
               type="button"
               onClick={() => onSelectSolver(s.id)}
-              className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer transition-all ${
-                active
-                  ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50'
-                  : 'bg-slate-900/70 text-slate-400 border-slate-800 hover:text-slate-200'
+              style={active ? { backgroundColor: 'var(--admin-ink)', color: 'var(--admin-ink-fg)' } : undefined}
+              className={`shrink-0 h-8 px-3 rounded-full text-[11.5px] font-mono-num font-bold cursor-pointer ${
+                active ? 'shadow-xs' : 'border border-[var(--border)] bg-[var(--admin-circle-bg)] text-[var(--text-muted)]'
               }`}
             >
-              <span className="font-mono-num">{s.label}</span>
-              <span className="text-[10px] mr-1 opacity-75">({s.lec})</span>
+              {s.label}
             </button>
           );
         })}
       </div>
 
-      {/* LOCKED SPLIT-SCREEN */}
-      <div className="flex-1 min-h-0 flex flex-col lg:flex-row-reverse overflow-hidden">
+      {/* LOCKED BENTO SPLIT-SCREEN */}
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row-reverse gap-2.5 sm:gap-3.5 overflow-hidden">
         <div
-          className={`relative w-full lg:w-[56%] lg:h-full shrink-0 border-b lg:border-b-0 lg:border-r border-slate-800/80 transition-[height] duration-200 ${
+          className={`relative w-full lg:w-[56%] lg:h-full shrink-0 rounded-[22px] sm:rounded-[26px] overflow-hidden border border-[var(--border)] transition-[height] duration-200 ${
             mobileExpanded ? 'h-[60%]' : 'h-[40%]'
           }`}
+          style={{ boxShadow: 'var(--shadow-card)' }}
         >
           <ThreeViewport
             sceneKey={sceneKey}
@@ -366,66 +388,84 @@ export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSol
             statusPill={statusPill}
             expanded={mobileExpanded}
             onToggleExpand={() => setMobileExpanded((v) => !v)}
+            onPick={handlePick}
+            showTopViewToggle={showTop}
           />
         </div>
 
-        {/* Scrollable Step-by-Step Workbench */}
-        <div className="flex-1 min-h-0 lg:w-[44%] flex flex-col overflow-hidden bg-[#0a1020]">
-          <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/80 shrink-0">
-            <div>
-              <h2 className="text-sm font-extrabold text-slate-100">
-                معمل حل المسائل 3D — <span className="font-mono-num text-emerald-300">{activeSolver.toUpperCase()}</span>
+        <div className="flex-1 min-h-0 lg:w-[44%] flex flex-col overflow-hidden bento-card rounded-[22px] sm:rounded-[26px]">
+          <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[var(--border-subtle)] shrink-0">
+            <div className="min-w-0">
+              <h2 className="text-[15px] font-bold text-[var(--text-primary)] truncate">
+                معمل <span className="font-mono-num">{activeSolver.toUpperCase()}</span>
               </h2>
-              <p className="text-[11px] text-slate-400">عدّل الأرقام وشاهد الحل والمشهد يتحدثان فوراً</p>
+              <p className="text-[11px] text-[var(--text-subtle)]">انقر على الخلايا في الـ 3D أو عدّل الأرقام مباشرةً</p>
             </div>
-            <button
-              type="button"
-              onClick={resetActive}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 text-cyan-200 border border-slate-700 hover:border-cyan-400/40 cursor-pointer shrink-0"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              مثال المحاضرة
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {canAutoScan && (
+                <button
+                  type="button"
+                  onClick={() => setAutoScan((v) => !v)}
+                  style={
+                    autoScan
+                      ? { backgroundColor: 'var(--admin-ink)', color: 'var(--admin-ink-fg)' }
+                      : { backgroundColor: 'var(--pastel-mint)', color: 'var(--pastel-mint-accent)', borderColor: 'var(--pastel-mint-border)' }
+                  }
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-bold border cursor-pointer"
+                >
+                  {autoScan ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                  {autoScan ? 'إيقاف' : 'تشغيل'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={resetActive}
+                title="إعادة لأرقام مثال المحاضرة"
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-semibold bg-[var(--surface)] text-[var(--text-muted)] border border-[var(--border)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span className="hidden sm:inline">المثال</span>
+              </button>
+            </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto custom-scroll p-3.5 space-y-3">
-            {/* ---------------- LSB SOLVER ---------------- */}
+          <div className="flex-1 overflow-y-auto custom-scroll p-4 space-y-3">
+            {/* LSB */}
             {activeSolver === 'lsb' && (
               <>
-                <div className="glass-panel rounded-xl p-3 space-y-2.5">
+                <div className="bento-subcard rounded-[18px] p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-200">مصفوفة البكسلات (2×2)</span>
+                    <span className="text-xs font-bold">مصفوفة البكسلات (2×2)</span>
                     <button
                       type="button"
                       onClick={() => setLsbEmbed((v) => !v)}
-                      className={`px-2.5 py-1 rounded-md text-[11px] font-bold border cursor-pointer ${
-                        lsbEmbed
-                          ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
-                          : 'bg-amber-500/20 text-amber-200 border-amber-400/40'
-                      }`}
+                      style={{
+                        backgroundColor: lsbEmbed ? 'var(--pastel-mint)' : 'var(--pastel-peach)',
+                        color: lsbEmbed ? 'var(--pastel-mint-accent)' : 'var(--pastel-peach-accent)',
+                        borderColor: lsbEmbed ? 'var(--pastel-mint-border)' : 'var(--pastel-peach-border)',
+                      }}
+                      className="px-2.5 py-1 rounded-full text-[11px] font-bold border cursor-pointer"
                     >
                       {lsbEmbed ? 'بعد التضمين' : 'قبل التضمين'}
                     </button>
                   </div>
                   <EditableMatrix matrix={lsbPixels} onChange={(r, c, v) => updateCell(setLsbPixels, r, c, v, 0, 255)} />
                   <div className="flex items-center gap-2">
-                    <span className="text-xs text-slate-300 shrink-0">بتات العلامة:</span>
+                    <span className="text-xs text-[var(--text-muted)] shrink-0">بتات العلامة:</span>
                     <input
                       type="text"
                       value={lsbBits}
                       maxLength={8}
                       onChange={(e) => setLsbBits(e.target.value.replace(/[^01]/g, ''))}
-                      className="flex-1 bg-[#070b14] border border-slate-700 rounded-lg px-2.5 py-1 text-xs font-mono-num text-emerald-300"
+                      className="flex-1 bg-[var(--surface-card)] border border-[var(--border)] rounded-xl px-2.5 py-1.5 text-xs font-mono-num text-[var(--text-primary)]"
                     />
                   </div>
                 </div>
-
-                <div className="glass-panel rounded-xl p-3 overflow-x-auto">
-                  <p className="text-[11px] font-bold text-cyan-300 mb-2">خطوات التضمين (Lec 2 p.27)</p>
-                  <table className="w-full text-[11px] font-mono-num text-center border-collapse">
+                <div className="bento-subcard rounded-[18px] p-3.5 overflow-x-auto">
+                  <table className="w-full text-[11.5px] font-mono-num text-center border-collapse">
                     <thead>
-                      <tr className="text-slate-400 border-b border-slate-800">
-                        <th className="py-1">Orig</th>
+                      <tr className="text-[var(--text-subtle)] border-b border-[var(--border)]">
+                        <th className="py-1.5">Orig</th>
                         <th>Binary</th>
                         <th>Bit</th>
                         <th>New Bin</th>
@@ -434,18 +474,12 @@ export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSol
                     </thead>
                     <tbody>
                       {lsbRes.steps.map((s, i) => (
-                        <tr key={i} className="border-b border-slate-800/50">
-                          <td className="py-1.5 text-slate-200">{s.original}</td>
-                          <td className="text-slate-400">
-                            {s.originalBin.slice(0, 7)}
-                            <span className="text-amber-300 font-bold">{s.originalBin[7]}</span>
-                          </td>
-                          <td className="text-emerald-300 font-bold">{s.bit}</td>
-                          <td className="text-slate-200">
-                            {s.watermarkedBin.slice(0, 7)}
-                            <span className="text-emerald-300 font-bold">{s.watermarkedBin[7]}</span>
-                          </td>
-                          <td className="text-cyan-300 font-bold">{s.watermarked}</td>
+                        <tr key={i} className="border-b border-[var(--border-subtle)] last:border-0">
+                          <td className="py-1.5">{s.original}</td>
+                          <td className="text-[var(--text-subtle)]">{s.originalBin.slice(0, 7)}<strong style={{ color: 'var(--pastel-peach-accent)' }}>{s.originalBin[7]}</strong></td>
+                          <td style={{ color: 'var(--pastel-mint-accent)' }} className="font-bold">{s.bit}</td>
+                          <td>{s.watermarkedBin.slice(0, 7)}<strong style={{ color: 'var(--pastel-mint-accent)' }}>{s.watermarkedBin[7]}</strong></td>
+                          <td style={{ color: 'var(--pastel-sky-accent)' }} className="font-bold">{s.watermarked}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -454,54 +488,47 @@ export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSol
               </>
             )}
 
-            {/* ---------------- DWT SOLVER ---------------- */}
+            {/* DWT */}
             {activeSolver === 'dwt' && (
               <>
-                <div className="glass-panel rounded-xl p-3 space-y-2.5">
+                <div className="bento-subcard rounded-[18px] p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-slate-200">معامل القوة (α = {dwtAlpha})</span>
+                    <span className="font-bold">معامل القوة (α = {dwtAlpha})</span>
                     <button
                       type="button"
                       onClick={() => setDwtStep((s) => (s === 1 ? 2 : 1))}
-                      className="px-2.5 py-1 rounded-md text-[11px] font-bold bg-cyan-500/20 text-cyan-200 border border-cyan-400/40 cursor-pointer"
+                      style={{ backgroundColor: 'var(--pastel-sky)', color: 'var(--pastel-sky-accent)', borderColor: 'var(--pastel-sky-border)' }}
+                      className="px-2.5 py-1 rounded-full text-[11px] font-bold border cursor-pointer"
                     >
-                      {dwtStep === 1 ? 'عرض LL قبل الدمج' : "عرض LL' بعد الدمج"}
+                      {dwtStep === 1 ? 'LL قبل الدمج' : "LL' بعد الدمج"}
                     </button>
                   </div>
-                  <input
-                    type="range"
-                    min={1}
-                    max={15}
-                    value={dwtAlpha}
-                    onChange={(e) => setDwtAlpha(Number(e.target.value))}
-                    className="w-full forensic-slider"
-                  />
+                  <input type="range" min={1} max={15} value={dwtAlpha} onChange={(e) => setDwtAlpha(Number(e.target.value))} className="w-full forensic-slider" />
                   <div className="grid grid-cols-2 gap-2 text-[11px]">
-                    <div className="bg-[#070b14] rounded-lg p-2 border border-slate-800">
-                      <p className="text-slate-400 mb-1 text-center font-mono-num">Watermark (W)</p>
+                    <div className="bg-[var(--surface-card)] rounded-xl p-2 border border-[var(--border)]">
+                      <p className="text-[var(--text-subtle)] mb-1 text-center font-mono-num">Watermark (W)</p>
                       <EditableMatrix matrix={dwtWm} onChange={(r, c, v) => updateCell(setDwtWm, r, c, v, -3, 3)} />
                     </div>
-                    <div className="bg-[#070b14] rounded-lg p-2 border border-emerald-500/30">
-                      <p className="text-emerald-300 mb-1 text-center font-mono-num font-bold">LL&apos; = LL + {dwtAlpha}·W</p>
-                      <DisplayMatrix matrix={dwtRes.LLWatermarked} accent="emerald" />
+                    <div style={{ backgroundColor: 'var(--pastel-mint)', borderColor: 'var(--pastel-mint-border)' }} className="rounded-xl p-2 border">
+                      <p style={{ color: 'var(--pastel-mint-accent)' }} className="mb-1 text-center font-mono-num font-bold">LL&apos; = LL+{dwtAlpha}·W</p>
+                      <DisplayMatrix matrix={dwtRes.LLWatermarked} tone="mint" />
                     </div>
                   </div>
                 </div>
-
                 <div className="grid grid-cols-2 gap-2">
-                  <MiniMatCard title="LL (تقريب)" matrix={dwtRes.LLRound} accent="emerald" />
-                  <MiniMatCard title="HL" matrix={dwtRes.HLRound} accent="cyan" />
-                  <MiniMatCard title="LH" matrix={dwtRes.LHRound} accent="amber" />
-                  <MiniMatCard title="HH" matrix={dwtRes.HHRound} accent="rose" />
+                  <MiniMatCard title="LL" matrix={dwtRes.LLRound} tone="mint" />
+                  <MiniMatCard title="HL" matrix={dwtRes.HLRound} tone="sky" />
+                  <MiniMatCard title="LH" matrix={dwtRes.LHRound} tone="peach" />
+                  <MiniMatCard title="HH" matrix={dwtRes.HHRound} tone="rose" />
                 </div>
               </>
             )}
 
-            {/* ---------------- SPREAD-SPECTRUM SOLVER ---------------- */}
+            {/* SPREAD-SPECTRUM */}
             {activeSolver === 'spread' && (
               <>
-                <div className="glass-panel rounded-xl p-3 space-y-2.5">
-                  <div className="text-xs font-mono-num text-center text-emerald-300 bg-[#070b14] py-1.5 rounded-lg border border-slate-800">
+                <div className="bento-subcard rounded-[18px] p-3.5 space-y-2.5">
+                  <div style={{ backgroundColor: 'var(--pastel-sky)', color: 'var(--pastel-sky-accent)', borderColor: 'var(--pastel-sky-border)' }} className="text-xs font-mono-num font-bold text-center py-2 rounded-xl border">
                     X&apos; = X + α · W · PN
                   </div>
                   <div className="flex gap-2">
@@ -510,75 +537,53 @@ export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSol
                         key={w}
                         type="button"
                         onClick={() => setSsW(w)}
-                        className={`flex-1 py-1.5 rounded-lg text-xs font-bold font-mono-num border cursor-pointer ${
-                          ssW === w
-                            ? 'bg-amber-500/20 text-amber-200 border-amber-400/50'
-                            : 'bg-slate-900 text-slate-400 border-slate-800'
+                        style={ssW === w ? { backgroundColor: 'var(--admin-ink)', color: 'var(--admin-ink-fg)' } : undefined}
+                        className={`flex-1 py-1.5 rounded-xl text-xs font-bold font-mono-num border cursor-pointer ${
+                          ssW === w ? 'border-transparent' : 'bg-[var(--surface-card)] text-[var(--text-muted)] border-[var(--border)]'
                         }`}
                       >
                         W = {w > 0 ? '+1' : '-1'}
                       </button>
                     ))}
                   </div>
-                  <div className="space-y-1">
-                    <div className="flex justify-between text-xs">
-                      <span className="text-slate-300">معامل القوة (α)</span>
-                      <span className="font-mono-num text-cyan-300 font-bold">{ssAlpha}</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={1}
-                      max={6}
-                      step={0.5}
-                      value={ssAlpha}
-                      onChange={(e) => setSsAlpha(Number(e.target.value))}
-                      className="w-full forensic-slider"
-                    />
-                  </div>
+                  <div className="flex justify-between text-xs"><span className="text-[var(--text-muted)]">معامل القوة (α)</span><span className="font-mono-num font-bold">{ssAlpha}</span></div>
+                  <input type="range" min={1} max={6} step={0.5} value={ssAlpha} onChange={(e) => setSsAlpha(Number(e.target.value))} className="w-full forensic-slider" />
                 </div>
-
-                <div className="glass-panel rounded-xl p-3 space-y-2 overflow-x-auto">
+                <div className="bento-subcard rounded-[18px] p-3.5 space-y-2">
                   <div className="grid grid-cols-8 gap-1 text-center text-[11px] font-mono-num">
                     {ssRes.signal.map((x, i) => (
                       <div key={i} className="space-y-1">
-                        <div className="text-[10px] text-slate-500">X</div>
-                        <div className="bg-slate-900 py-1 rounded text-cyan-300">{x}</div>
-                        <div className="text-[10px] text-slate-500">PN</div>
-                        <div className="bg-slate-900 py-1 rounded text-amber-300">{ssRes.pn[i] > 0 ? '+1' : '-1'}</div>
-                        <div className="text-[10px] text-slate-500">X&apos;</div>
-                        <div className="bg-emerald-500/20 border border-emerald-500/40 py-1 rounded text-emerald-200 font-bold">
-                          {ssRes.watermarked[i]}
-                        </div>
+                        <div className="text-[9.5px] text-[var(--text-subtle)]">X</div>
+                        <div className="bg-[var(--surface-card)] border border-[var(--border)] py-1 rounded-lg">{x}</div>
+                        <div className="text-[9.5px] text-[var(--text-subtle)]">PN</div>
+                        <div style={{ backgroundColor: 'var(--pastel-peach)', color: 'var(--pastel-peach-accent)' }} className="py-1 rounded-lg font-bold">{ssRes.pn[i] > 0 ? '+1' : '-1'}</div>
+                        <div className="text-[9.5px] text-[var(--text-subtle)]">X&apos;</div>
+                        <div style={{ backgroundColor: 'var(--pastel-mint)', color: 'var(--pastel-mint-accent)' }} className="py-1 rounded-lg font-bold">{ssRes.watermarked[i]}</div>
                       </div>
                     ))}
                   </div>
-                  <div className="text-[11px] text-center text-slate-300 pt-1">
-                    Correlation = <span className="font-mono-num text-cyan-300 font-bold">{ssRes.correlation.toFixed(2)}</span> ← Detected W ={' '}
-                    <span className="font-mono-num text-emerald-300 font-bold">{ssRes.detectedW > 0 ? '+1' : '-1'}</span>
-                  </div>
+                  <p className="text-[11.5px] text-center text-[var(--text-muted)] pt-1">
+                    Correlation = <span className="font-mono-num font-bold text-[var(--text-primary)]">{ssRes.correlation.toFixed(2)}</span> ← Detected W = <span className="font-mono-num font-bold" style={{ color: 'var(--pastel-mint-accent)' }}>{ssRes.detectedW > 0 ? '+1' : '-1'}</span>
+                  </p>
                 </div>
               </>
             )}
 
-            {/* ---------------- GLCM SOLVER ---------------- */}
+            {/* GLCM */}
             {activeSolver === 'glcm' && (
               <>
-                <div className="glass-panel rounded-xl p-3 space-y-2.5">
+                <div className="bento-subcard rounded-[18px] p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-slate-200">الزاوية (d=1):</span>
+                    <span className="text-xs font-bold">الزاوية (d=1):</span>
                     <div className="flex gap-1">
                       {([0, 45, 90, 135] as const).map((ang) => (
                         <button
                           key={ang}
                           type="button"
-                          onClick={() => {
-                            setGlcmAngle(ang);
-                            setGlcmPairIdx(0);
-                          }}
-                          className={`px-2 py-1 rounded text-[11px] font-bold font-mono-num border cursor-pointer ${
-                            glcmAngle === ang
-                              ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/50'
-                              : 'bg-slate-900 text-slate-400 border-slate-800'
+                          onClick={() => { setGlcmAngle(ang); setGlcmPairIdx(0); }}
+                          style={glcmAngle === ang ? { backgroundColor: 'var(--admin-ink)', color: 'var(--admin-ink-fg)' } : undefined}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-bold font-mono-num border cursor-pointer ${
+                            glcmAngle === ang ? 'border-transparent' : 'bg-[var(--surface-card)] text-[var(--text-muted)] border-[var(--border)]'
                           }`}
                         >
                           {ang}°
@@ -586,78 +591,48 @@ export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSol
                       ))}
                     </div>
                   </div>
-
-                  {/* Active Pair Stepper */}
-                  <div className="flex items-center justify-between bg-[#070b14] rounded-lg px-2 py-1.5 border border-slate-800">
-                    <button
-                      type="button"
-                      onClick={() => setGlcmPairIdx((i) => Math.max(0, i - 1))}
-                      className="p-1 text-slate-300 hover:text-cyan-300 cursor-pointer"
-                    >
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
-                    <span className="text-xs font-mono-num text-amber-300 font-bold">
+                  <div className="flex items-center justify-between bg-[var(--surface-card)] rounded-xl px-2 py-1.5 border border-[var(--border)]">
+                    <button type="button" onClick={() => setGlcmPairIdx((i) => Math.max(0, i - 1))} className="p-1 cursor-pointer"><ChevronRight className="w-4 h-4" /></button>
+                    <span className="text-xs font-mono-num font-bold" style={{ color: 'var(--pastel-peach-accent)' }}>
                       Pair {glcmPairIdx + 1}/{glcmRes.totalPairs}: ({glcmRes.pairs[glcmPairIdx]?.i ?? 0} → {glcmRes.pairs[glcmPairIdx]?.j ?? 0})
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => setGlcmPairIdx((i) => Math.min(glcmRes.totalPairs - 1, i + 1))}
-                      className="p-1 text-slate-300 hover:text-cyan-300 cursor-pointer"
-                    >
-                      <ChevronLeft className="w-4 h-4" />
-                    </button>
+                    <button type="button" onClick={() => setGlcmPairIdx((i) => Math.min(glcmRes.totalPairs - 1, i + 1))} className="p-1 cursor-pointer"><ChevronLeft className="w-4 h-4" /></button>
                   </div>
-
-                  <p className="text-[11px] text-slate-400">مصفوفة الصورة 5×5 (مستويات 0, 1, 2):</p>
                   <EditableMatrix matrix={glcmImg} onChange={(r, c, v) => updateCell(setGlcmImg, r, c, v, 0, 2)} />
                 </div>
 
-                {/* Raw & Normalized Matrix */}
-                <div className="glass-panel rounded-xl p-3 space-y-2">
+                <div className="bento-subcard rounded-[18px] p-3.5 space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-200">
-                      {glcmShowNorm ? `مصفوفة الاحتمالات Nd (÷${glcmRes.totalPairs})` : 'مصفوفة التكرار الخام Pd'}
-                    </span>
+                    <span className="text-xs font-bold">{glcmShowNorm ? `Nd (÷${glcmRes.totalPairs})` : 'Pd (خام)'}</span>
                     <button
                       type="button"
                       onClick={() => setGlcmShowNorm((v) => !v)}
-                      className="px-2 py-0.5 rounded text-[10px] font-bold bg-cyan-500/20 text-cyan-200 border border-cyan-400/35 cursor-pointer"
+                      style={{ backgroundColor: 'var(--pastel-sky)', color: 'var(--pastel-sky-accent)', borderColor: 'var(--pastel-sky-border)' }}
+                      className="px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border cursor-pointer"
                     >
                       {glcmShowNorm ? 'عرض Pd' : 'عرض Nd'}
                     </button>
                   </div>
-                  <DisplayMatrix
-                    matrix={
-                      glcmShowNorm
-                        ? glcmRes.normalized.map((r) => r.map((v) => Number(v.toFixed(4))))
-                        : glcmRes.raw
-                    }
-                    accent="cyan"
-                  />
+                  <DisplayMatrix matrix={glcmShowNorm ? glcmRes.normalized.map((r) => r.map((v) => Number(v.toFixed(4)))) : glcmRes.raw} tone="sky" />
                 </div>
 
-                {/* 5 Verified Features */}
-                <div className="grid grid-cols-2 gap-1.5 text-xs">
-                  <StatBadge label="Energy" value={glcmRes.energy.toFixed(4)} accent="emerald" />
-                  <StatBadge label="Entropy (bits)" value={glcmRes.entropy.toFixed(4)} accent="amber" />
-                  <StatBadge label="Contrast" value={glcmRes.contrast.toFixed(4)} accent="rose" />
-                  <StatBadge label="Homogeneity" value={glcmRes.homogeneity.toFixed(4)} accent="cyan" />
-                  <div className="col-span-2">
-                    <StatBadge label="Correlation" value={glcmRes.correlation.toFixed(4)} accent="slate" />
-                  </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <StatBadge label="Energy" value={glcmRes.energy.toFixed(4)} tone="mint" />
+                  <StatBadge label="Entropy" value={glcmRes.entropy.toFixed(4)} tone="peach" />
+                  <StatBadge label="Contrast" value={glcmRes.contrast.toFixed(4)} tone="rose" />
+                  <StatBadge label="Homogeneity" value={glcmRes.homogeneity.toFixed(4)} tone="sky" />
+                  <div className="col-span-2"><StatBadge label="Correlation" value={glcmRes.correlation.toFixed(4)} tone="neutral" /></div>
                 </div>
               </>
             )}
 
-            {/* ---------------- LBP SOLVER ---------------- */}
+            {/* LBP */}
             {activeSolver === 'lbp' && (
               <>
-                <div className="glass-panel rounded-xl p-3 space-y-2">
+                <div className="bento-subcard rounded-[18px] p-3.5 space-y-2">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-slate-200">اختر البكسل المركزي:</span>
-                    <span className="font-mono-num text-amber-300 font-bold">
-                      ({lbpCenterR},{lbpCenterC}) = {lbpRes.centerVal}
-                    </span>
+                    <span className="font-bold">اضغط على أي خلية (أو في الـ 3D):</span>
+                    <span className="font-mono-num font-bold" style={{ color: 'var(--pastel-peach-accent)' }}>({lbpCenterR},{lbpCenterC}) = {lbpRes.centerVal}</span>
                   </div>
                   <div className="grid grid-cols-5 gap-1 font-mono-num text-xs">
                     {lbpImg.map((row, r) =>
@@ -667,14 +642,10 @@ export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSol
                           <button
                             key={`${r}-${c}`}
                             type="button"
-                            onClick={() => {
-                              setLbpCenterR(r);
-                              setLbpCenterC(c);
-                            }}
-                            className={`py-1.5 rounded border font-bold cursor-pointer ${
-                              isCtr
-                                ? 'bg-amber-500/25 text-amber-200 border-amber-400'
-                                : 'bg-[#070b14] text-slate-300 border-slate-800 hover:border-cyan-400/50'
+                            onClick={() => { setLbpCenterR(r); setLbpCenterC(c); }}
+                            style={isCtr ? { backgroundColor: 'var(--admin-ink)', color: 'var(--admin-ink-fg)' } : undefined}
+                            className={`py-1.5 rounded-xl border font-bold cursor-pointer ${
+                              isCtr ? 'border-transparent' : 'bg-[var(--surface-card)] border-[var(--border)]'
                             }`}
                           >
                             {val}
@@ -685,29 +656,29 @@ export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSol
                   </div>
                 </div>
 
-                <div className="glass-panel rounded-xl p-3 space-y-2">
+                <div className="bento-subcard rounded-[18px] p-3.5 space-y-2">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-slate-300 font-bold">النتيجة مع عقارب الساعة (2⁷ → 2⁰):</span>
-                    <span className="font-mono-num text-emerald-300 font-extrabold text-sm">{lbpRes.decimal}</span>
+                    <span className="font-bold">الكود مع عقارب الساعة:</span>
+                    <span className="font-mono-num font-extrabold text-sm" style={{ color: 'var(--pastel-mint-accent)' }}>{lbpRes.decimal}</span>
                   </div>
                   <div className="grid grid-cols-8 gap-1 text-center font-mono-num">
                     {lbpRes.neighbors.map((nb) => (
                       <div
                         key={nb.order}
-                        className={`p-1 rounded border text-[10px] ${
+                        style={
                           nb.bit === 1
-                            ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
-                            : 'bg-slate-900 border-slate-800 text-slate-500'
-                        }`}
+                            ? { backgroundColor: 'var(--pastel-mint)', color: 'var(--pastel-mint-accent)', borderColor: 'var(--pastel-mint-border)' }
+                            : undefined
+                        }
+                        className={`p-1 rounded-lg border text-[10px] ${nb.bit === 1 ? '' : 'bg-[var(--surface-card)] border-[var(--border)] text-[var(--text-subtle)]'}`}
                       >
                         <div className="font-bold text-xs">{nb.bit}</div>
                         <div>{nb.weight}</div>
                       </div>
                     ))}
                   </div>
-                  <p className="text-[11px] font-mono-num text-slate-300 text-center">
-                    {lbpRes.neighbors.filter((n) => n.bit === 1).map((n) => n.weight).join(' + ') || '0'} ={' '}
-                    <strong className="text-emerald-300">{lbpRes.decimal}</strong>
+                  <p className="text-[11px] font-mono-num text-[var(--text-muted)] text-center">
+                    {lbpRes.neighbors.filter((n) => n.bit === 1).map((n) => n.weight).join(' + ') || '0'} = <strong style={{ color: 'var(--pastel-mint-accent)' }}>{lbpRes.decimal}</strong>
                   </p>
                 </div>
 
@@ -715,28 +686,16 @@ export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSol
               </>
             )}
 
-            {/* ---------------- SOBEL SOLVER ---------------- */}
+            {/* SOBEL */}
             {activeSolver === 'sobel' && (
               <>
-                <div className="glass-panel rounded-xl p-3 space-y-2.5">
-                  <div className="flex items-center justify-between bg-[#070b14] rounded-lg px-2 py-1.5 border border-slate-800">
-                    <button
-                      type="button"
-                      onClick={() => setSobelWinIdx((i) => Math.max(0, i - 1))}
-                      className="p-1 text-slate-300 hover:text-cyan-300 cursor-pointer"
-                    >
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
-                    <span className="text-xs font-mono-num text-rose-300 font-bold">
-                      Window ({Math.floor(sobelWinIdx / 3)},{sobelWinIdx % 3}) • Gx={sobelRes.details[sobelWinIdx].gx}, Gy={sobelRes.details[sobelWinIdx].gy}
+                <div className="bento-subcard rounded-[18px] p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between bg-[var(--surface-card)] rounded-xl px-2 py-1.5 border border-[var(--border)]">
+                    <button type="button" onClick={() => setSobelWinIdx((i) => Math.max(0, i - 1))} className="p-1 cursor-pointer"><ChevronRight className="w-4 h-4" /></button>
+                    <span className="text-xs font-mono-num font-bold" style={{ color: 'var(--pastel-rose-accent)' }}>
+                      ({Math.floor(sobelWinIdx / 3)},{sobelWinIdx % 3}) • Gx={sobelRes.details[sobelWinIdx].gx}, Gy={sobelRes.details[sobelWinIdx].gy}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => setSobelWinIdx((i) => Math.min(8, i + 1))}
-                      className="p-1 text-slate-300 hover:text-cyan-300 cursor-pointer"
-                    >
-                      <ChevronLeft className="w-4 h-4" />
-                    </button>
+                    <button type="button" onClick={() => setSobelWinIdx((i) => Math.min(8, i + 1))} className="p-1 cursor-pointer"><ChevronLeft className="w-4 h-4" /></button>
                   </div>
                   <div className="grid grid-cols-4 gap-1.5">
                     {(['Gx', 'Gy', 'G', 'Edges'] as const).map((ly) => (
@@ -744,106 +703,89 @@ export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSol
                         key={ly}
                         type="button"
                         onClick={() => setSobelLayer(ly)}
-                        className={`py-1.5 rounded-lg text-xs font-bold font-mono-num border cursor-pointer ${
-                          sobelLayer === ly
-                            ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50'
-                            : 'bg-slate-900 text-slate-400 border-slate-800'
+                        style={sobelLayer === ly ? { backgroundColor: 'var(--admin-ink)', color: 'var(--admin-ink-fg)' } : undefined}
+                        className={`py-1.5 rounded-xl text-xs font-bold font-mono-num border cursor-pointer ${
+                          sobelLayer === ly ? 'border-transparent' : 'bg-[var(--surface-card)] text-[var(--text-muted)] border-[var(--border)]'
                         }`}
                       >
                         {ly}
                       </button>
                     ))}
                   </div>
-                  <div className="text-[11px] font-mono-num bg-[#070b14] rounded-lg p-2 border border-slate-800 space-y-1 text-slate-300">
-                    <div>Gx = {sobelRes.details[sobelWinIdx].gxTerms} = <strong className="text-cyan-300">{sobelRes.details[sobelWinIdx].gx}</strong></div>
-                    <div>Gy = {sobelRes.details[sobelWinIdx].gyTerms} = <strong className="text-amber-300">{sobelRes.details[sobelWinIdx].gy}</strong></div>
-                    <div>|G| = √({sobelRes.details[sobelWinIdx].gx}²+{sobelRes.details[sobelWinIdx].gy}²) ≈ <strong className="text-emerald-300">{sobelRes.details[sobelWinIdx].gExact.toFixed(1)} → {sobelRes.details[sobelWinIdx].gRound}</strong></div>
+                  <div className="text-[11px] font-mono-num bg-[var(--surface-card)] rounded-xl p-2.5 border border-[var(--border)] space-y-1 text-[var(--text-muted)]">
+                    <div>Gx = {sobelRes.details[sobelWinIdx].gxTerms} = <strong className="text-[var(--text-primary)]">{sobelRes.details[sobelWinIdx].gx}</strong></div>
+                    <div>Gy = {sobelRes.details[sobelWinIdx].gyTerms} = <strong className="text-[var(--text-primary)]">{sobelRes.details[sobelWinIdx].gy}</strong></div>
+                    <div>|G| = {sobelRes.details[sobelWinIdx].gExact.toFixed(1)} → <strong style={{ color: 'var(--pastel-mint-accent)' }}>{sobelRes.details[sobelWinIdx].gRound}</strong></div>
                   </div>
                 </div>
-
                 <div className="grid grid-cols-2 gap-2">
-                  <MiniMatCard title="Gx" matrix={sobelRes.gx} accent="cyan" />
-                  <MiniMatCard title="Gy" matrix={sobelRes.gy} accent="amber" />
-                  <MiniMatCard title="|G| (rounded)" matrix={sobelRes.gRound} accent="slate" />
-                  <MiniMatCard title={`Edges (>${sobelRes.thresholdT})`} matrix={sobelRes.edges} accent="emerald" />
+                  <MiniMatCard title="Gx" matrix={sobelRes.gx} tone="sky" />
+                  <MiniMatCard title="Gy" matrix={sobelRes.gy} tone="peach" />
+                  <MiniMatCard title="|G|" matrix={sobelRes.gRound} tone="neutral" />
+                  <MiniMatCard title={`Edges (>${sobelRes.thresholdT})`} matrix={sobelRes.edges} tone="mint" />
                 </div>
-
                 <div className="grid grid-cols-2 gap-2">
-                  <MiniMatCard title="Kernel Kx" matrix={SOBEL_KX} accent="slate" />
-                  <MiniMatCard title="Kernel Ky" matrix={SOBEL_KY} accent="slate" />
+                  <MiniMatCard title="Kernel Kx" matrix={SOBEL_KX} tone="neutral" />
+                  <MiniMatCard title="Kernel Ky" matrix={SOBEL_KY} tone="neutral" />
                 </div>
-
-                <p className="text-[11px] text-amber-300/90 bg-amber-500/10 border border-amber-500/25 rounded-lg p-2 leading-relaxed">
-                  ملاحظة دقيقة: في سلايد المحاضرة 4 ص31 سقطت إشارة السالب سهواً من <span className="font-mono-num">Gy(2,0)</span> فكُتبت 5 بدلاً من <span className="font-mono-num">-5</span>، لكن قيمة <span className="font-mono-num">|G| = √((-1)²+(-5)²) = 5.1 ≈ 5</span> صحيحة ومطابقة تماماً.
+                <p style={{ backgroundColor: 'var(--pastel-peach)', color: 'var(--pastel-peach-accent)', borderColor: 'var(--pastel-peach-border)' }} className="text-[11px] rounded-xl p-2.5 border leading-relaxed">
+                  ملاحظة دقيقة: في سلايد م4 ص31 سقطت إشارة السالب سهواً من <span className="font-mono-num font-bold">Gy(2,0)</span> فكُتبت 5 بدلاً من <span className="font-mono-num font-bold">-5</span>، لكن <span className="font-mono-num">|G| ≈ 5</span> صحيحة ومطابقة.
                 </p>
-
-                <MiniMatCard title="مصفوفة الدخل 5×5 (قابلة للتعديل)" matrix={sobelImg} editable onEdit={(r, c, v) => updateCell(setSobelImg, r, c, v, 0, 20)} />
+                <MiniMatCard title="مصفوفة الدخل 5×5" matrix={sobelImg} editable onEdit={(r, c, v) => updateCell(setSobelImg, r, c, v, 0, 20)} />
               </>
             )}
 
-            {/* ---------------- SIFT SOLVER ---------------- */}
+            {/* SIFT */}
             {activeSolver === 'sift' && (
               <>
-                <div className="glass-panel rounded-xl p-3 space-y-2.5">
+                <div className="bento-subcard rounded-[18px] p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-slate-200">فحص 26 جار (DoG Local Extrema)</span>
-                    <span className={`font-bold text-[11px] ${siftExtrema.isExtrema ? 'text-emerald-300' : 'text-rose-300'}`}>
+                    <span className="font-bold">فحص 26 جار (DoG Extrema)</span>
+                    <span style={{ color: siftExtrema.isExtrema ? 'var(--pastel-mint-accent)' : 'var(--pastel-rose-accent)' }} className="font-bold text-[11px]">
                       {siftExtrema.isLocalMax ? 'Local Max ✓' : siftExtrema.isLocalMin ? 'Local Min ✓' : 'Not Extrema ✗'}
                     </span>
                   </div>
-                  <div className="flex justify-between text-xs">
-                    <span className="text-slate-300">قيمة البكسل المركزي</span>
-                    <span className="font-mono-num text-amber-300 font-bold">{siftCenterVal}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={60}
-                    value={siftCenterVal}
-                    onChange={(e) => setSiftCenterVal(Number(e.target.value))}
-                    className="w-full forensic-slider"
-                  />
-                  <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                    <StatBadge label="Max Neighbor" value={String(siftExtrema.maxNeighbor)} accent="rose" />
-                    <StatBadge label="Min Neighbor" value={String(siftExtrema.minNeighbor)} accent="cyan" />
+                  <div className="flex justify-between text-xs"><span className="text-[var(--text-muted)]">القيمة المركزية</span><span className="font-mono-num font-bold">{siftCenterVal}</span></div>
+                  <input type="range" min={0} max={60} value={siftCenterVal} onChange={(e) => setSiftCenterVal(Number(e.target.value))} className="w-full forensic-slider" />
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <StatBadge label="Max Neighbor" value={String(siftExtrema.maxNeighbor)} tone="rose" />
+                    <StatBadge label="Min Neighbor" value={String(siftExtrema.minNeighbor)} tone="sky" />
                   </div>
                 </div>
-
-                <div className="glass-panel rounded-xl p-3 space-y-2">
-                  <p className="text-xs font-bold text-cyan-300">حساب Gradient و Bin (Lec 6 p.26-29)</p>
+                <div className="bento-subcard rounded-[18px] p-3.5 space-y-2">
+                  <p className="text-xs font-bold">حساب Gradient و Bin</p>
                   <div className="grid grid-cols-2 gap-2 text-[11px]">
                     <NumInput label="L(x+1,y)" value={siftDxPos} onChange={setSiftDxPos} />
                     <NumInput label="L(x-1,y)" value={siftDxNeg} onChange={setSiftDxNeg} />
                     <NumInput label="L(x,y+1)" value={siftDyPos} onChange={setSiftDyPos} />
                     <NumInput label="L(x,y-1)" value={siftDyNeg} onChange={setSiftDyNeg} />
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5 text-xs">
-                    <StatBadge label="m(x,y)" value={siftGrad.magnitude.toFixed(2)} accent="emerald" />
-                    <StatBadge label="θ (deg)" value={`${siftGrad.thetaDeg.toFixed(1)}°`} accent="amber" />
-                    <StatBadge label="Orientation Bin (36)" value={`#${siftGrad.bin36 + 1}`} accent="cyan" />
-                    <StatBadge label="Descriptor Bin (8)" value={`#${siftGrad.bin8 + 1}`} accent="slate" />
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <StatBadge label="m(x,y)" value={siftGrad.magnitude.toFixed(2)} tone="mint" />
+                    <StatBadge label="θ" value={`${siftGrad.thetaDeg.toFixed(1)}°`} tone="peach" />
+                    <StatBadge label="Bin (36)" value={`#${siftGrad.bin36 + 1}`} tone="sky" />
+                    <StatBadge label="Bin (8)" value={`#${siftGrad.bin8 + 1}`} tone="neutral" />
                   </div>
                 </div>
               </>
             )}
 
-            {/* ---------------- JPEG & DOUBLE-JPEG SOLVER ---------------- */}
+            {/* JPEG */}
             {activeSolver === 'jpeg' && (
               <>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {[
+                <div className="grid grid-cols-3 gap-1.5 p-1 rounded-full bg-[var(--surface-muted)]">
+                  {([
                     { id: 'double', label: 'Double JPEG' },
-                    { id: 'dct', label: 'DCT/Zig-Zag' },
+                    { id: 'dct', label: 'Zig-Zag' },
                     { id: 'yuv', label: 'RGB → YUV' },
-                  ].map((tab) => (
+                  ] as const).map((tab) => (
                     <button
                       key={tab.id}
                       type="button"
-                      onClick={() => setJpegSub(tab.id as 'double' | 'dct' | 'yuv')}
-                      className={`py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
-                        jpegSub === tab.id
-                          ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50'
-                          : 'bg-slate-900 text-slate-400 border-slate-800'
+                      onClick={() => setJpegSub(tab.id)}
+                      style={jpegSub === tab.id ? { backgroundColor: 'var(--admin-ink)', color: 'var(--admin-ink-fg)' } : undefined}
+                      className={`py-1.5 rounded-full text-[11.5px] font-semibold cursor-pointer ${
+                        jpegSub === tab.id ? 'shadow-xs' : 'text-[var(--text-muted)]'
                       }`}
                     >
                       {tab.label}
@@ -852,70 +794,50 @@ export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSol
                 </div>
 
                 {jpegSub === 'double' && (
-                  <div className="glass-panel rounded-xl p-3 space-y-2.5">
-                    <div className="text-xs font-mono-num text-center text-cyan-300 bg-[#070b14] py-1.5 rounded-lg border border-slate-800">
+                  <div className="bento-subcard rounded-[18px] p-3.5 space-y-2.5">
+                    <div style={{ backgroundColor: 'var(--pastel-sky)', color: 'var(--pastel-sky-accent)', borderColor: 'var(--pastel-sky-border)' }} className="text-xs font-mono-num font-bold text-center py-2 rounded-xl border">
                       q_ab(c) = ⌊ ⌊c / {djB}⌋ · {djB} / {djA} ⌋
                     </div>
-                    <div className="space-y-1">
-                      <div className="flex justify-between text-xs">
-                        <span className="text-slate-300">الخطوة الأولى (b)</span>
-                        <span className="font-mono-num text-cyan-300 font-bold">{djB}</span>
-                      </div>
-                      <input type="range" min={1} max={6} value={djB} onChange={(e) => setDjB(Number(e.target.value))} className="w-full forensic-slider" />
-                    </div>
-                    <div className="space-y-1">
-                      <div className="flex justify-between text-xs">
-                        <span className="text-slate-300">الخطوة الثانية (a)</span>
-                        <span className="font-mono-num text-amber-300 font-bold">{djA}</span>
-                      </div>
-                      <input type="range" min={1} max={6} value={djA} onChange={(e) => setDjA(Number(e.target.value))} className="w-full forensic-slider" />
+                    <div className="flex justify-between text-xs"><span className="text-[var(--text-muted)]">الخطوة الأولى (b)</span><span className="font-mono-num font-bold">{djB}</span></div>
+                    <input type="range" min={1} max={6} value={djB} onChange={(e) => setDjB(Number(e.target.value))} className="w-full forensic-slider" />
+                    <div className="flex justify-between text-xs"><span className="text-[var(--text-muted)]">الخطوة الثانية (a)</span><span className="font-mono-num font-bold">{djA}</span></div>
+                    <input type="range" min={1} max={6} value={djA} onChange={(e) => setDjA(Number(e.target.value))} className="w-full forensic-slider" />
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button type="button" onClick={() => { setDjB(3); setDjA(2); }} style={{ backgroundColor: 'var(--pastel-rose)', color: 'var(--pastel-rose-accent)', borderColor: 'var(--pastel-rose-border)' }} className="py-1.5 rounded-xl text-[11px] font-bold border cursor-pointer">3 → 2 (Empty)</button>
+                      <button type="button" onClick={() => { setDjB(2); setDjA(3); }} style={{ backgroundColor: 'var(--pastel-peach)', color: 'var(--pastel-peach-accent)', borderColor: 'var(--pastel-peach-border)' }} className="py-1.5 rounded-xl text-[11px] font-bold border cursor-pointer">2 → 3 (Peaks)</button>
                     </div>
                     <div className="grid grid-cols-2 gap-1.5">
-                      <button type="button" onClick={() => { setDjB(3); setDjA(2); }} className="py-1.5 rounded-lg text-[11px] font-bold bg-rose-500/15 text-rose-200 border border-rose-500/35 cursor-pointer">
-                        3 → 2 (Empty Bins)
-                      </button>
-                      <button type="button" onClick={() => { setDjB(2); setDjA(3); }} className="py-1.5 rounded-lg text-[11px] font-bold bg-amber-500/15 text-amber-200 border border-amber-500/35 cursor-pointer">
-                        2 → 3 (Double Peaks)
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-2 gap-1.5 text-xs">
-                      <StatBadge label="Empty Bins" value={String(djRes.emptyInteriorBins)} accent="rose" />
-                      <StatBadge label="Peak Ratio" value={`${djRes.peakRatio.toFixed(2)}×`} accent="amber" />
+                      <StatBadge label="Empty Bins" value={String(djRes.emptyInteriorBins)} tone="rose" />
+                      <StatBadge label="Peak Ratio" value={`${djRes.peakRatio.toFixed(2)}×`} tone="peach" />
                     </div>
                   </div>
                 )}
 
                 {jpegSub === 'dct' && (
-                  <div className="glass-panel rounded-xl p-3 space-y-2.5">
+                  <div className="bento-subcard rounded-[18px] p-3.5 space-y-2.5">
                     <button
                       type="button"
                       onClick={() => setDctShowZigZag((v) => !v)}
-                      className="w-full py-1.5 rounded-lg text-xs font-bold bg-cyan-500/20 text-cyan-200 border border-cyan-400/40 cursor-pointer"
+                      style={{ backgroundColor: 'var(--pastel-sky)', color: 'var(--pastel-sky-accent)', borderColor: 'var(--pastel-sky-border)' }}
+                      className="w-full py-2 rounded-xl text-xs font-bold border cursor-pointer"
                     >
-                      {dctShowZigZag ? 'الوضع: مسار Zig-Zag (مثال DC=85)' : "الوضع: تكميم Lena F'(u,v)"}
+                      {dctShowZigZag ? 'الوضع: مسار Zig-Zag (DC=85)' : "الوضع: تكميم Lena F'(u,v)"}
                     </button>
                     {dctShowZigZag ? (
                       <>
-                        <div className="flex justify-between text-xs">
-                          <span className="text-slate-300">خطوة المسار</span>
-                          <span className="font-mono-num text-amber-300 font-bold">{zzStep + 1} / 64</span>
-                        </div>
+                        <div className="flex justify-between text-xs"><span className="text-[var(--text-muted)]">خطوة المسار</span><span className="font-mono-num font-bold">{zzStep + 1} / 64</span></div>
                         <input type="range" min={1} max={63} value={zzStep} onChange={(e) => setZzStep(Number(e.target.value))} className="w-full forensic-slider" />
-                        <div className="bg-[#070b14] rounded-lg p-2 border border-slate-800 text-[10px] font-mono-num text-slate-300 leading-relaxed">
-                          <strong className="text-emerald-300">DC={zzRes.dc}</strong> | AC:{' '}
-                          {zzRes.acStream.slice(0, 20).join(', ')} ... ({zzRes.trailingZeros} trailing zeros)
+                        <div className="bg-[var(--surface-card)] rounded-xl p-2.5 border border-[var(--border)] text-[11px] font-mono-num text-[var(--text-muted)] leading-relaxed">
+                          <strong style={{ color: 'var(--pastel-mint-accent)' }}>DC={zzRes.dc}</strong> | AC: {zzRes.acStream.slice(0, 18).join(', ')} ... ({zzRes.trailingZeros} zeros)
                         </div>
                       </>
                     ) : (
                       <>
-                        <div className="flex justify-between text-xs">
-                          <span className="text-slate-300">مضاعف جدول التكميم</span>
-                          <span className="font-mono-num text-cyan-300 font-bold">{qScale.toFixed(2)}×</span>
-                        </div>
+                        <div className="flex justify-between text-xs"><span className="text-[var(--text-muted)]">مضاعف جدول التكميم</span><span className="font-mono-num font-bold">{qScale.toFixed(2)}×</span></div>
                         <input type="range" min={0.5} max={3} step={0.25} value={qScale} onChange={(e) => setQScale(Number(e.target.value))} className="w-full forensic-slider" />
                         <div className="grid grid-cols-2 gap-1.5">
-                          <StatBadge label="Zero Coeffs" value={`${jqRes.zeroCount}/64`} accent="rose" />
-                          <StatBadge label="Avg Error" value={jqRes.avgAbsError.toFixed(1)} accent="amber" />
+                          <StatBadge label="Zeros" value={`${jqRes.zeroCount}/64`} tone="rose" />
+                          <StatBadge label="Avg Error" value={jqRes.avgAbsError.toFixed(1)} tone="peach" />
                         </div>
                       </>
                     )}
@@ -923,18 +845,18 @@ export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSol
                 )}
 
                 {jpegSub === 'yuv' && (
-                  <div className="glass-panel rounded-xl p-3 space-y-2.5">
+                  <div className="bento-subcard rounded-[18px] p-3.5 space-y-2.5">
                     <div className="grid grid-cols-3 gap-2 text-[11px]">
                       <NumInput label="R" value={yuvR} onChange={(v) => setYuvR(Math.max(0, Math.min(255, v)))} />
                       <NumInput label="G" value={yuvG} onChange={(v) => setYuvG(Math.max(0, Math.min(255, v)))} />
                       <NumInput label="B" value={yuvB} onChange={(v) => setYuvB(Math.max(0, Math.min(255, v)))} />
                     </div>
-                    <div className="grid grid-cols-3 gap-1.5 text-xs">
-                      <StatBadge label="Y" value={yuvRes.y.toFixed(1)} accent="emerald" />
-                      <StatBadge label="U (B-Y)" value={yuvRes.u.toFixed(1)} accent="cyan" />
-                      <StatBadge label="V (R-Y)" value={yuvRes.v.toFixed(1)} accent="rose" />
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <StatBadge label="Y" value={yuvRes.y.toFixed(1)} tone="mint" />
+                      <StatBadge label="U" value={yuvRes.u.toFixed(1)} tone="sky" />
+                      <StatBadge label="V" value={yuvRes.v.toFixed(1)} tone="rose" />
                     </div>
-                    <div className="text-[11px] text-slate-300 bg-[#070b14] p-2 rounded-lg border border-slate-800 font-mono-num text-center">
+                    <div className="bg-[var(--surface-card)] border border-[var(--border)] rounded-xl p-2 text-[11px] font-mono-num text-center text-[var(--text-muted)]">
                       4:2:0 • 640×480 → U,V: {yuvRes.uvWidth}×{yuvRes.uvHeight} (Saving {yuvRes.savingPercent}%)
                     </div>
                   </div>
@@ -948,19 +870,20 @@ export function ProblemSolverStudio({ activeSolver, onSelectSolver }: ProblemSol
   );
 }
 
-function EditableMatrix({
-  matrix,
-  onChange,
-}: {
-  matrix: Matrix2D;
-  onChange: (r: number, c: number, val: string) => void;
-}) {
+type Tone = 'mint' | 'sky' | 'peach' | 'rose' | 'neutral';
+
+function toneStyle(tone: Tone) {
+  if (tone === 'mint') return { backgroundColor: 'var(--pastel-mint)', color: 'var(--pastel-mint-accent)', borderColor: 'var(--pastel-mint-border)' };
+  if (tone === 'sky') return { backgroundColor: 'var(--pastel-sky)', color: 'var(--pastel-sky-accent)', borderColor: 'var(--pastel-sky-border)' };
+  if (tone === 'peach') return { backgroundColor: 'var(--pastel-peach)', color: 'var(--pastel-peach-accent)', borderColor: 'var(--pastel-peach-border)' };
+  if (tone === 'rose') return { backgroundColor: 'var(--pastel-rose)', color: 'var(--pastel-rose-accent)', borderColor: 'var(--pastel-rose-border)' };
+  return undefined;
+}
+
+function EditableMatrix({ matrix, onChange }: { matrix: Matrix2D; onChange: (r: number, c: number, val: string) => void }) {
   const cols = matrix[0]?.length ?? 2;
   return (
-    <div
-      className="grid gap-1"
-      style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
-    >
+    <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
       {matrix.map((row, r) =>
         row.map((val, c) => (
           <input
@@ -968,7 +891,7 @@ function EditableMatrix({
             type="number"
             value={val}
             onChange={(e) => onChange(r, c, e.target.value)}
-            className="w-full text-center py-1 rounded bg-[#070b14] border border-slate-700 text-xs font-mono-num text-slate-100 focus:border-cyan-400 outline-none"
+            className="w-full text-center py-1 rounded-lg bg-[var(--surface-card)] border border-[var(--border)] text-xs font-mono-num text-[var(--text-primary)] outline-none focus:border-[var(--text-primary)]"
           />
         ))
       )}
@@ -976,33 +899,17 @@ function EditableMatrix({
   );
 }
 
-function DisplayMatrix({
-  matrix,
-  accent,
-}: {
-  matrix: Matrix2D;
-  accent: 'emerald' | 'cyan' | 'amber' | 'rose' | 'slate';
-}) {
+function DisplayMatrix({ matrix, tone }: { matrix: Matrix2D; tone: Tone }) {
   const cols = matrix[0]?.length ?? 2;
-  const cls =
-    accent === 'emerald'
-      ? 'text-emerald-200 border-emerald-500/30 bg-emerald-500/10'
-      : accent === 'cyan'
-      ? 'text-cyan-200 border-cyan-500/30 bg-cyan-500/10'
-      : accent === 'amber'
-      ? 'text-amber-200 border-amber-500/30 bg-amber-500/10'
-      : accent === 'rose'
-      ? 'text-rose-200 border-rose-500/30 bg-rose-500/10'
-      : 'text-slate-200 border-slate-700 bg-slate-900/80';
-
   return (
-    <div
-      className="grid gap-1 font-mono-num text-[11px]"
-      style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
-    >
+    <div className="grid gap-1 font-mono-num text-[11px]" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
       {matrix.map((row, r) =>
         row.map((val, c) => (
-          <div key={`${r}-${c}`} className={`py-1 rounded text-center border font-bold ${cls}`}>
+          <div
+            key={`${r}-${c}`}
+            style={toneStyle(tone)}
+            className={`py-1 rounded-lg text-center border font-bold ${tone === 'neutral' ? 'bg-[var(--surface-card)] border-[var(--border)] text-[var(--text-primary)]' : ''}`}
+          >
             {val}
           </div>
         ))
@@ -1011,75 +918,33 @@ function DisplayMatrix({
   );
 }
 
-function MiniMatCard({
-  title,
-  matrix,
-  accent = 'slate',
-  editable,
-  onEdit,
-}: {
-  title: string;
-  matrix: Matrix2D;
-  accent?: 'emerald' | 'cyan' | 'amber' | 'rose' | 'slate';
-  editable?: boolean;
-  onEdit?: (r: number, c: number, val: string) => void;
-}) {
+function MiniMatCard({ title, matrix, tone = 'neutral', editable, onEdit }: { title: string; matrix: Matrix2D; tone?: Tone; editable?: boolean; onEdit?: (r: number, c: number, val: string) => void }) {
   return (
-    <div className="glass-panel rounded-xl p-2.5 space-y-1.5">
-      <p className="text-[11px] font-bold text-slate-300 text-center">{title}</p>
-      {editable && onEdit ? (
-        <EditableMatrix matrix={matrix} onChange={onEdit} />
-      ) : (
-        <DisplayMatrix matrix={matrix} accent={accent} />
-      )}
+    <div className="bento-subcard rounded-[16px] p-2.5 space-y-1.5">
+      <p className="text-[11px] font-bold text-[var(--text-muted)] text-center">{title}</p>
+      {editable && onEdit ? <EditableMatrix matrix={matrix} onChange={onEdit} /> : <DisplayMatrix matrix={matrix} tone={tone} />}
     </div>
   );
 }
 
-function StatBadge({
-  label,
-  value,
-  accent,
-}: {
-  label: string;
-  value: string;
-  accent: 'emerald' | 'cyan' | 'amber' | 'rose' | 'slate';
-}) {
-  const txt =
-    accent === 'emerald'
-      ? 'text-emerald-300'
-      : accent === 'cyan'
-      ? 'text-cyan-300'
-      : accent === 'amber'
-      ? 'text-amber-300'
-      : accent === 'rose'
-      ? 'text-rose-300'
-      : 'text-slate-200';
+function StatBadge({ label, value, tone }: { label: string; value: string; tone: Tone }) {
   return (
-    <div className="bg-[#070b14] border border-slate-800 rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2">
-      <span className="text-[11px] text-slate-400 font-mono-num">{label}</span>
-      <span className={`text-xs font-mono-num font-bold ${txt}`}>{value}</span>
+    <div style={toneStyle(tone)} className={`rounded-xl px-2.5 py-2 border flex items-center justify-between gap-2 ${tone === 'neutral' ? 'bg-[var(--surface-card)] border-[var(--border)]' : ''}`}>
+      <span className="text-[11px] opacity-80 font-mono-num">{label}</span>
+      <span className="text-xs font-mono-num font-bold">{value}</span>
     </div>
   );
 }
 
-function NumInput({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  onChange: (v: number) => void;
-}) {
+function NumInput({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
   return (
     <label className="block space-y-1">
-      <span className="text-[10px] text-slate-400 font-mono-num">{label}</span>
+      <span className="text-[10px] text-[var(--text-subtle)] font-mono-num">{label}</span>
       <input
         type="number"
         value={value}
         onChange={(e) => onChange(Number(e.target.value) || 0)}
-        className="w-full text-center py-1 rounded bg-[#070b14] border border-slate-700 text-xs font-mono-num text-slate-100"
+        className="w-full text-center py-1.5 rounded-xl bg-[var(--surface-card)] border border-[var(--border)] text-xs font-mono-num text-[var(--text-primary)]"
       />
     </label>
   );

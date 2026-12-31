@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
-import { BookOpen, Calculator, ChevronLeft, HelpCircle, Sliders } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { BookOpen, Calculator, ChevronLeft, HelpCircle, Pause, Play, Sliders } from 'lucide-react';
 import { LECTURES, type SolverId } from '../data/lectures';
-import { ThreeViewport, type SceneBuilder } from './ThreeViewport';
+import { ZIGZAG_ORDER, solveGLCM, DEFAULT_GLCM_IMAGE } from '../math/forensicsMath';
+import { ThreeViewport, type PickEvent, type SceneBuilder } from './ThreeViewport';
 import { buildLec1Scene } from '../three/scenes/lec1Scene';
 import { buildLec2Scene } from '../three/scenes/lec2Scene';
 import { buildLec3Scene } from '../three/scenes/lec3Scene';
@@ -40,8 +41,8 @@ export function LectureStudio({
 
   const [panelTab, setPanelTab] = useState<'controls' | 'notes'>('controls');
   const [mobileExpanded, setMobileExpanded] = useState(false);
+  const [autoPlay, setAutoPlay] = useState(false);
 
-  // Per-lecture interactive parameters
   const [modeByLec, setModeByLec] = useState<Record<number, string>>({
     1: 'pipeline',
     2: 'lsb',
@@ -52,7 +53,7 @@ export function LectureStudio({
     7: 'vanishing',
   });
 
-  // Scene control states
+  // Scene states
   const [lec1Stage, setLec1Stage] = useState(0);
   const [lec1Forgery, setLec1Forgery] = useState<'cg' | 'content' | 'context'>('cg');
 
@@ -73,6 +74,8 @@ export function LectureStudio({
 
   const [glcmAngle, setGlcmAngle] = useState<0 | 45 | 90 | 135>(135);
   const [glcmPairIdx, setGlcmPairIdx] = useState(0);
+  const [lbpCenterR, setLbpCenterR] = useState(2);
+  const [lbpCenterC, setLbpCenterC] = useState(2);
   const [sobelWinIdx, setSobelWinIdx] = useState(0);
   const [sobelLayer, setSobelLayer] = useState<'Gx' | 'Gy' | 'G' | 'Edges'>('G');
 
@@ -95,7 +98,63 @@ export function LectureStudio({
   const [djA, setDjA] = useState(2);
 
   const activeMode = modeByLec[lecture.id] ?? lecture.modes[0].id;
-  const setMode = (m: string) => setModeByLec((prev) => ({ ...prev, [lecture.id]: m }));
+  const setMode = (m: string) => {
+    setAutoPlay(false);
+    setModeByLec((prev) => ({ ...prev, [lecture.id]: m }));
+  };
+
+  // Stop auto-play on lecture switch
+  useEffect(() => {
+    setAutoPlay(false);
+  }, [lecture.id]);
+
+  // Hands-on Play/Pause Auto-Step for Pipeline, GLCM, Sobel & Zig-Zag
+  useEffect(() => {
+    if (!autoPlay) return;
+    const t = setInterval(() => {
+      if (lecture.id === 1 && activeMode === 'pipeline') {
+        setLec1Stage((s) => (s + 1) % 5);
+      } else if (lecture.id === 4 && activeMode === 'glcm') {
+        setGlcmPairIdx((i) => (i + 1) % 16);
+      } else if (lecture.id === 4 && activeMode === 'sobel') {
+        setSobelWinIdx((i) => (i + 1) % 9);
+      } else if (lecture.id === 7 && activeMode === 'dct' && dctShowZigZag) {
+        setZzStep((s) => (s >= 63 ? 1 : s + 1));
+      }
+    }, 950);
+    return () => clearInterval(t);
+  }, [autoPlay, lecture.id, activeMode, dctShowZigZag]);
+
+  const canAutoPlay =
+    (lecture.id === 1 && activeMode === 'pipeline') ||
+    (lecture.id === 4 && (activeMode === 'glcm' || activeMode === 'sobel')) ||
+    (lecture.id === 7 && activeMode === 'dct' && dctShowZigZag);
+
+  // Direct 3D Click/Tap Raycasting Handler
+  const handlePick = useCallback(
+    (ev: PickEvent) => {
+      if (ev.kind === 'lec1-stage' && typeof ev.stage === 'number') {
+        setLec1Stage(ev.stage);
+      } else if (ev.kind === 'lbp-cell' && typeof ev.r === 'number' && typeof ev.c === 'number') {
+        setLbpCenterR(ev.r);
+        setLbpCenterC(ev.c);
+      } else if (ev.kind === 'sobel-win' && typeof ev.index === 'number') {
+        setSobelWinIdx(ev.index);
+      } else if (ev.kind === 'glcm-cell' && typeof ev.i === 'number' && typeof ev.j === 'number') {
+        const res = solveGLCM(DEFAULT_GLCM_IMAGE, glcmAngle, 3);
+        const matchIdx = res.pairs.findIndex((p) => p.i === ev.i && p.j === ev.j);
+        if (matchIdx >= 0) setGlcmPairIdx(matchIdx);
+      } else if (ev.kind === 'sift-subblock' && typeof ev.index === 'number') {
+        setSiftSubBlock(ev.index);
+      } else if (ev.kind === 'dct-cell' && typeof ev.instanceId === 'number') {
+        const r = Math.floor(ev.instanceId / 8);
+        const c = ev.instanceId % 8;
+        const zzIdx = ZIGZAG_ORDER.findIndex(([zr, zc]) => zr === r && zc === c);
+        if (zzIdx >= 0) setZzStep(Math.max(1, zzIdx));
+      }
+    },
+    [glcmAngle]
+  );
 
   const sceneParams = useMemo<Record<string, unknown>>(() => {
     switch (lecture.id) {
@@ -128,6 +187,8 @@ export function LectureStudio({
           mode: activeMode,
           glcmAngle,
           glcmPairIdx,
+          lbpCenterR,
+          lbpCenterC,
           sobelWinIdx,
           sobelLayer,
         };
@@ -171,6 +232,8 @@ export function LectureStudio({
     compositeFake,
     glcmAngle,
     glcmPairIdx,
+    lbpCenterR,
+    lbpCenterC,
     sobelWinIdx,
     sobelLayer,
     cmfRotated,
@@ -192,13 +255,58 @@ export function LectureStudio({
 
   const statusPill = useMemo(() => {
     const modeObj = lecture.modes.find((m) => m.id === activeMode);
-    return `${lecture.shortLabel} • ${modeObj?.labelAr ?? ''} (${modeObj?.labelEn ?? ''})`;
+    const clickHint =
+      (lecture.id === 1 && activeMode === 'pipeline') ||
+      lecture.id === 4 ||
+      (lecture.id === 6 && activeMode === 'descriptor128') ||
+      (lecture.id === 7 && activeMode === 'dct')
+        ? ' • انقر للتفاعل'
+        : '';
+    return `${lecture.shortLabel} • ${modeObj?.labelAr ?? ''}${clickHint}`;
   }, [lecture, activeMode]);
 
+  const showTopView = lecture.id === 4 || (lecture.id === 6 && activeMode === 'descriptor128') || (lecture.id === 7 && (activeMode === 'dct' || activeMode === 'vanishing' || activeMode === 'double-jpeg'));
+
   return (
-    <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
-      {/* Compact 7-lecture horizontal selector strip */}
-      <div className="flex items-center gap-1.5 px-3 py-2 border-b border-slate-800/80 bg-[#090f1d] overflow-x-auto no-scrollbar shrink-0">
+    <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-2.5 sm:gap-3.5 px-2.5 pb-2.5 pt-1 sm:px-5 sm:pb-4 overflow-hidden">
+      {/* Desktop Floating Circular Rail (Top Chef Admin style) */}
+      <aside
+        aria-label="المحاضرات"
+        className="hidden lg:flex w-[50px] shrink-0 flex-col items-center gap-2 pt-1"
+      >
+        {LECTURES.map((l) => {
+          const active = l.id === lecture.id;
+          return (
+            <div key={l.id} className="group relative flex items-center">
+              <button
+                type="button"
+                onClick={() => onSelectLecture(l.id)}
+                style={
+                  active
+                    ? { backgroundColor: 'var(--admin-ink)', color: 'var(--admin-ink-fg)' }
+                    : undefined
+                }
+                className={`h-10 w-10 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center justify-center ${
+                  active
+                    ? 'shadow-md scale-105'
+                    : 'border border-[var(--border)] bg-[var(--admin-circle-bg)] text-[var(--text-muted)] hover:bg-[var(--admin-circle-hover)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {l.id}
+              </button>
+              <span
+                style={{ backgroundColor: 'var(--admin-ink)', color: 'var(--admin-ink-fg)' }}
+                className="pointer-events-none invisible absolute start-[50px] z-50 whitespace-nowrap rounded-full px-3 py-1 text-[11.5px] font-semibold opacity-0 shadow-lg transition-all duration-150 group-hover:visible group-hover:opacity-100"
+              >
+                {l.shortLabel} — {l.titleAr}
+              </span>
+            </div>
+          );
+        })}
+      </aside>
+
+      {/* Mobile Horizontal Rounded Pill Selector */}
+      <div className="flex lg:hidden items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0 pb-0.5">
         {LECTURES.map((l) => {
           const active = l.id === lecture.id;
           return (
@@ -206,28 +314,31 @@ export function LectureStudio({
               key={l.id}
               type="button"
               onClick={() => onSelectLecture(l.id)}
-              className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer border ${
+              style={
                 active
-                  ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/50 shadow-[0_0_12px_rgba(6,182,212,0.18)]'
-                  : 'bg-slate-900/70 text-slate-400 border-slate-800 hover:text-slate-200 hover:border-slate-700'
+                  ? { backgroundColor: 'var(--admin-ink)', color: 'var(--admin-ink-fg)' }
+                  : undefined
+              }
+              className={`shrink-0 h-8 px-3 rounded-full text-[11.5px] font-semibold transition-all cursor-pointer ${
+                active
+                  ? 'shadow-xs'
+                  : 'border border-[var(--border)] bg-[var(--admin-circle-bg)] text-[var(--text-muted)]'
               }`}
             >
-              <span>{l.shortLabel}</span>
-              <span className="hidden sm:inline font-normal text-[11px] mr-1.5 opacity-80">
-                {l.titleAr.split(' ').slice(0, 2).join(' ')}
-              </span>
+              {l.shortLabel}
             </button>
           );
         })}
       </div>
 
-      {/* LOCKED SPLIT-SCREEN: Desktop side-by-side / Mobile 3D pinned top + scrollable controls below */}
-      <div className="flex-1 min-h-0 flex flex-col lg:flex-row-reverse overflow-hidden">
-        {/* 3D Viewport (permanently pinned) */}
+      {/* LOCKED BENTO SPLIT-SCREEN */}
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row-reverse gap-2.5 sm:gap-3.5 overflow-hidden">
+        {/* 3D Gallery Stage inside Bento Card */}
         <div
-          className={`relative w-full lg:w-[58%] lg:h-full shrink-0 border-b lg:border-b-0 lg:border-r border-slate-800/80 transition-[height] duration-200 ${
+          className={`relative w-full lg:w-[58%] lg:h-full shrink-0 rounded-[22px] sm:rounded-[26px] overflow-hidden border border-[var(--border)] transition-[height] duration-200 ${
             mobileExpanded ? 'h-[62%]' : 'h-[43%]'
           }`}
+          style={{ boxShadow: 'var(--shadow-card)' }}
         >
           <ThreeViewport
             sceneKey={`lec-${lecture.id}`}
@@ -236,122 +347,178 @@ export function LectureStudio({
             statusPill={statusPill}
             expanded={mobileExpanded}
             onToggleExpand={() => setMobileExpanded((v) => !v)}
+            onPick={handlePick}
+            showTopViewToggle={showTopView}
           />
         </div>
 
-        {/* Scrollable interactive controls + concise bilingual summary */}
-        <div className="flex-1 min-h-0 lg:w-[42%] flex flex-col overflow-hidden bg-[#0a1020]">
-          {/* Panel sub-header */}
-          <div className="px-3.5 py-2.5 border-b border-slate-800/80 shrink-0">
+        {/* Calm Opaque Bento Control & Study Panel */}
+        <div className="flex-1 min-h-0 lg:w-[42%] flex flex-col overflow-hidden bento-card rounded-[22px] sm:rounded-[26px]">
+          {/* Panel Header */}
+          <div className="px-4 py-3 border-b border-[var(--border-subtle)] shrink-0 space-y-2.5">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <h2 className="text-sm sm:text-base font-extrabold text-slate-100 truncate">
+                <h2 className="text-[15px] sm:text-[17px] font-bold text-[var(--text-primary)] truncate">
                   {lecture.titleAr}
                 </h2>
-                <p className="text-[11px] text-cyan-400/90 font-mono-num">
-                  {lecture.titleEn} • {lecture.pages}p
+                <p className="text-[11px] text-[var(--text-subtle)] font-mono-num">
+                  {lecture.titleEn} • {lecture.pages} slides
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => onJumpToQuiz(lecture.id)}
-                className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--pastel-peach)',
+                  color: 'var(--pastel-peach-accent)',
+                  borderColor: 'var(--pastel-peach-border)',
+                }}
+                className="shrink-0 flex items-center gap-1 px-3 py-1.5 rounded-full text-[11px] font-bold border cursor-pointer hover:opacity-90 transition-opacity"
               >
                 <HelpCircle className="w-3.5 h-3.5" />
-                اختبر نفسك
+                اختبرني
               </button>
             </div>
 
-            {/* Segmented tab toggle: Controls vs Summary */}
-            <div className="mt-2.5 flex items-center gap-1.5 bg-slate-900/90 p-1 rounded-xl border border-slate-800">
+            {/* Calm Pill Sub-Tabs */}
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-full bg-[var(--surface-muted)]">
               <button
                 type="button"
                 onClick={() => setPanelTab('controls')}
-                className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                style={
                   panelTab === 'controls'
-                    ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/30'
-                    : 'text-slate-400 hover:text-slate-200'
+                    ? { backgroundColor: 'var(--admin-ink)', color: 'var(--admin-ink-fg)' }
+                    : undefined
+                }
+                className={`flex items-center justify-center gap-1.5 py-1.5 rounded-full text-[12px] font-semibold transition-all cursor-pointer ${
+                  panelTab === 'controls' ? 'shadow-xs' : 'text-[var(--text-muted)]'
                 }`}
               >
                 <Sliders className="w-3.5 h-3.5" />
-                التحكم 3D
+                التحكم التفاعلي
               </button>
               <button
                 type="button"
                 onClick={() => setPanelTab('notes')}
-                className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                style={
                   panelTab === 'notes'
-                    ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/30'
-                    : 'text-slate-400 hover:text-slate-200'
+                    ? { backgroundColor: 'var(--admin-ink)', color: 'var(--admin-ink-fg)' }
+                    : undefined
+                }
+                className={`flex items-center justify-center gap-1.5 py-1.5 rounded-full text-[12px] font-semibold transition-all cursor-pointer ${
+                  panelTab === 'notes' ? 'shadow-xs' : 'text-[var(--text-muted)]'
                 }`}
               >
                 <BookOpen className="w-3.5 h-3.5" />
-                الشرح والملخص
+                الملخص
               </button>
             </div>
           </div>
 
-          {/* Scrollable content body */}
-          <div className="flex-1 overflow-y-auto custom-scroll p-3.5 space-y-3">
+          {/* Scrollable Body */}
+          <div className="flex-1 overflow-y-auto custom-scroll p-4 space-y-3">
             {panelTab === 'controls' ? (
               <>
-                {/* Scene Mode Selector */}
-                <div className="flex flex-wrap gap-1.5">
-                  {lecture.modes.map((m) => (
+                {/* Mode Pills + Play/Pause Auto-Step */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {lecture.modes.map((m) => {
+                    const active = activeMode === m.id;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setMode(m.id)}
+                        style={
+                          active
+                            ? {
+                                backgroundColor: 'var(--pastel-sky)',
+                                color: 'var(--pastel-sky-accent)',
+                                borderColor: 'var(--pastel-sky-border)',
+                              }
+                            : undefined
+                        }
+                        className={`px-3 py-1.5 rounded-full text-[11.5px] font-semibold border transition-all cursor-pointer ${
+                          active
+                            ? ''
+                            : 'bg-[var(--surface)] text-[var(--text-muted)] border-[var(--border)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        {m.labelAr}
+                      </button>
+                    );
+                  })}
+
+                  {canAutoPlay && (
                     <button
-                      key={m.id}
                       type="button"
-                      onClick={() => setMode(m.id)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer border ${
-                        activeMode === m.id
-                          ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/45'
-                          : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-slate-200'
-                      }`}
+                      onClick={() => setAutoPlay((v) => !v)}
+                      style={
+                        autoPlay
+                          ? { backgroundColor: 'var(--admin-ink)', color: 'var(--admin-ink-fg)' }
+                          : {
+                              backgroundColor: 'var(--pastel-mint)',
+                              color: 'var(--pastel-mint-accent)',
+                              borderColor: 'var(--pastel-mint-border)',
+                            }
+                      }
+                      className="mr-auto flex items-center gap-1 px-3 py-1.5 rounded-full text-[11px] font-bold border cursor-pointer"
                     >
-                      {m.labelAr}
+                      {autoPlay ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                      {autoPlay ? 'إيقاف' : 'تشغيل'}
                     </button>
-                  ))}
+                  )}
                 </div>
 
-                {/* Contextual Controls */}
-                <div className="glass-panel rounded-xl p-3 space-y-3">
+                {/* Contextual Controls Container */}
+                <div className="bento-subcard rounded-[18px] p-3.5 space-y-3">
                   {lecture.id === 1 && activeMode === 'pipeline' && (
-                    <div className="space-y-2">
-                      <p className="text-xs text-slate-300 font-semibold">اختر مرحلة التحقيق:</p>
-                      <div className="grid grid-cols-5 gap-1.5">
-                        {['1.تحديد', '2.حفظ', '3.تحليل', '4.توثيق', '5.عرض'].map((lbl, i) => (
-                          <button
-                            key={lbl}
-                            type="button"
-                            onClick={() => setLec1Stage(i)}
-                            className={`py-2 rounded-lg text-[11px] font-bold border cursor-pointer ${
-                              lec1Stage === i
-                                ? 'bg-cyan-500/25 text-cyan-200 border-cyan-400/50'
-                                : 'bg-slate-900 text-slate-400 border-slate-800'
-                            }`}
-                          >
-                            {lbl}
-                          </button>
-                        ))}
-                      </div>
+                    <div className="grid grid-cols-5 gap-1.5">
+                      {['1.تحديد', '2.حفظ', '3.تحليل', '4.توثيق', '5.عرض'].map((lbl, i) => (
+                        <button
+                          key={lbl}
+                          type="button"
+                          onClick={() => setLec1Stage(i)}
+                          style={
+                            lec1Stage === i
+                              ? { backgroundColor: 'var(--admin-ink)', color: 'var(--admin-ink-fg)' }
+                              : undefined
+                          }
+                          className={`py-2 rounded-xl text-[11px] font-semibold border cursor-pointer transition-all ${
+                            lec1Stage === i
+                              ? 'border-transparent shadow-xs'
+                              : 'bg-[var(--surface-card)] text-[var(--text-muted)] border-[var(--border)]'
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
                     </div>
                   )}
 
                   {lecture.id === 1 && activeMode === 'forgery' && (
                     <div className="grid grid-cols-3 gap-1.5">
-                      {[
+                      {([
                         { id: 'cg', label: 'CG / AI' },
                         { id: 'content', label: 'Content' },
                         { id: 'context', label: 'Context' },
-                      ].map((item) => (
+                      ] as const).map((item) => (
                         <button
                           key={item.id}
                           type="button"
-                          onClick={() => setLec1Forgery(item.id as 'cg' | 'content' | 'context')}
-                          className={`py-2 rounded-lg text-xs font-bold border cursor-pointer ${
+                          onClick={() => setLec1Forgery(item.id)}
+                          style={
                             lec1Forgery === item.id
-                              ? 'bg-rose-500/20 text-rose-200 border-rose-400/50'
-                              : 'bg-slate-900 text-slate-400 border-slate-800'
+                              ? {
+                                  backgroundColor: 'var(--pastel-rose)',
+                                  color: 'var(--pastel-rose-accent)',
+                                  borderColor: 'var(--pastel-rose-border)',
+                                }
+                              : undefined
+                          }
+                          className={`py-2 rounded-xl text-xs font-bold border cursor-pointer ${
+                            lec1Forgery === item.id
+                              ? ''
+                              : 'bg-[var(--surface-card)] text-[var(--text-muted)] border-[var(--border)]'
                           }`}
                         >
                           {item.label}
@@ -361,54 +528,28 @@ export function LectureStudio({
                   )}
 
                   {lecture.id === 2 && activeMode === 'lsb' && (
-                    <div className="space-y-2.5">
-                      <ToggleBtn
-                        active={lsbEmbed}
-                        onClick={() => setLsbEmbed((v) => !v)}
-                        label="تضمين العلامة المائية (1010) في طبقة LSB"
-                      />
-                      <ToggleBtn
-                        active={lsbJpegAttack}
-                        onClick={() => setLsbJpegAttack((v) => !v)}
-                        label="محاكاة ضغط JPEG (يدمّر طبقة LSB)"
-                        danger
-                      />
+                    <div className="space-y-2">
+                      <ToggleBtn active={lsbEmbed} onClick={() => setLsbEmbed((v) => !v)} label="تضمين العلامة المائية (1010) في LSB" />
+                      <ToggleBtn active={lsbJpegAttack} onClick={() => setLsbJpegAttack((v) => !v)} label="محاكاة ضغط JPEG (تحطيم طبقة LSB)" danger />
                     </div>
                   )}
 
                   {lecture.id === 2 && activeMode === 'dwt' && (
-                    <SliderRow
-                      label="معامل القوة (α)"
-                      value={dwtAlpha}
-                      min={1}
-                      max={15}
-                      step={1}
-                      onChange={setDwtAlpha}
-                      display={`α = ${dwtAlpha}`}
-                    />
+                    <SliderRow label="معامل القوة (α)" value={dwtAlpha} min={1} max={15} step={1} onChange={setDwtAlpha} display={`α = ${dwtAlpha}`} />
                   )}
 
                   {lecture.id === 2 && activeMode === 'spread' && (
                     <div className="space-y-2.5">
-                      <SliderRow
-                        label="معامل القوة (α)"
-                        value={ssAlpha}
-                        min={1}
-                        max={6}
-                        step={0.5}
-                        onChange={setSsAlpha}
-                        display={`α = ${ssAlpha}`}
-                      />
+                      <SliderRow label="معامل القوة (α)" value={ssAlpha} min={1} max={6} step={0.5} onChange={setSsAlpha} display={`α = ${ssAlpha}`} />
                       <div className="flex gap-2">
                         {[1, -1].map((w) => (
                           <button
                             key={w}
                             type="button"
                             onClick={() => setSsW(w)}
-                            className={`flex-1 py-1.5 rounded-lg text-xs font-bold border cursor-pointer font-mono-num ${
-                              ssW === w
-                                ? 'bg-amber-500/20 text-amber-200 border-amber-400/50'
-                                : 'bg-slate-900 text-slate-400 border-slate-800'
+                            style={ssW === w ? { backgroundColor: 'var(--admin-ink)', color: 'var(--admin-ink-fg)' } : undefined}
+                            className={`flex-1 py-1.5 rounded-xl text-xs font-bold font-mono-num border cursor-pointer ${
+                              ssW === w ? 'border-transparent' : 'bg-[var(--surface-card)] text-[var(--text-muted)] border-[var(--border)]'
                             }`}
                           >
                             W = {w > 0 ? '+1' : '-1'}
@@ -419,76 +560,28 @@ export function LectureStudio({
                   )}
 
                   {lecture.id === 2 && activeMode === 'signature' && (
-                    <ToggleBtn
-                      active={sigTamper}
-                      onClick={() => setSigTamper((v) => !v)}
-                      label="تعديل بكسل واحد بالصورة (كسر تطابق Hash)"
-                      danger
-                    />
+                    <ToggleBtn active={sigTamper} onClick={() => setSigTamper((v) => !v)} label="تعديل بكسل واحد (كسر تطابق Hash)" danger />
                   )}
 
                   {lecture.id === 3 && activeMode === 'chromatic' && (
                     <div className="space-y-2.5">
-                      <SliderRow
-                        label="زاوية سقوط الضوء (θ)"
-                        value={theta}
-                        min={8}
-                        max={40}
-                        step={1}
-                        onChange={setTheta}
-                        display={`${theta}°`}
-                      />
-                      <ToggleBtn
-                        active={caTamper}
-                        onClick={() => setCaTamper((v) => !v)}
-                        label="إضافة كائن مدمج (مثال السمكة — انحراف محلي)"
-                        danger
-                      />
+                      <SliderRow label="زاوية سقوط الضوء (θ)" value={theta} min={8} max={40} step={1} onChange={setTheta} display={`${theta}°`} />
+                      <ToggleBtn active={caTamper} onClick={() => setCaTamper((v) => !v)} label="إضافة جسم مدمج (انحراف محلي)" danger />
                     </div>
                   )}
 
                   {lecture.id === 3 && activeMode === 'bayer' && (
-                    <div className="space-y-2.5">
-                      <ToggleBtn
-                        active={bayerInterp}
-                        onClick={() => setBayerInterp((v) => !v)}
-                        label="إظهار حلقات الـ 2/3 المُستنتَجة (Interpolated)"
-                      />
-                      <ToggleBtn
-                        active={bayerTamper}
-                        onClick={() => setBayerTamper((v) => !v)}
-                        label="تزوير منطقة (كسر دورية RGGB)"
-                        danger
-                      />
+                    <div className="space-y-2">
+                      <ToggleBtn active={bayerInterp} onClick={() => setBayerInterp((v) => !v)} label="إظهار حلقات الـ 2/3 المُستنتَجة" />
+                      <ToggleBtn active={bayerTamper} onClick={() => setBayerTamper((v) => !v)} label="تزوير منطقة (كسر دورية RGGB)" danger />
                     </div>
                   )}
 
                   {lecture.id === 3 && activeMode === 'eye3d' && (
                     <div className="space-y-2.5">
-                      <SliderRow
-                        label="الاتجاه الأفقي للضوء"
-                        value={lightAz}
-                        min={-70}
-                        max={70}
-                        step={1}
-                        onChange={setLightAz}
-                        display={`${lightAz}°`}
-                      />
-                      <SliderRow
-                        label="ارتفاع مصدر الضوء"
-                        value={lightEl}
-                        min={-20}
-                        max={70}
-                        step={1}
-                        onChange={setLightEl}
-                        display={`${lightEl}°`}
-                      />
-                      <ToggleBtn
-                        active={compositeFake}
-                        onClick={() => setCompositeFake((v) => !v)}
-                        label="مقارنة عينين بإضاءتين مختلفتين (صورة مركبة)"
-                        danger
-                      />
+                      <SliderRow label="الاتجاه الأفقي للضوء" value={lightAz} min={-70} max={70} step={1} onChange={setLightAz} display={`${lightAz}°`} />
+                      <SliderRow label="ارتفاع مصدر الضوء" value={lightEl} min={-20} max={70} step={1} onChange={setLightEl} display={`${lightEl}°`} />
+                      <ToggleBtn active={compositeFake} onClick={() => setCompositeFake((v) => !v)} label="مقارنة عينين بإضاءتين مختلفتين" danger />
                     </div>
                   )}
 
@@ -499,59 +592,38 @@ export function LectureStudio({
                           <button
                             key={ang}
                             type="button"
-                            onClick={() => {
-                              setGlcmAngle(ang);
-                              setGlcmPairIdx(0);
-                            }}
-                            className={`py-1.5 rounded-lg text-xs font-bold font-mono-num border cursor-pointer ${
-                              glcmAngle === ang
-                                ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/50'
-                                : 'bg-slate-900 text-slate-400 border-slate-800'
+                            onClick={() => { setGlcmAngle(ang); setGlcmPairIdx(0); }}
+                            style={glcmAngle === ang ? { backgroundColor: 'var(--admin-ink)', color: 'var(--admin-ink-fg)' } : undefined}
+                            className={`py-1.5 rounded-xl text-xs font-bold font-mono-num border cursor-pointer ${
+                              glcmAngle === ang ? 'border-transparent' : 'bg-[var(--surface-card)] text-[var(--text-muted)] border-[var(--border)]'
                             }`}
                           >
                             {ang}°
                           </button>
                         ))}
                       </div>
-                      <SliderRow
-                        label="الزوج النشط (i → j)"
-                        value={glcmPairIdx}
-                        min={0}
-                        max={15}
-                        step={1}
-                        onChange={setGlcmPairIdx}
-                        display={`#${glcmPairIdx + 1}`}
-                      />
+                      <SliderRow label="الزوج النشط (أو انقر على خلية 3×3)" value={glcmPairIdx} min={0} max={15} step={1} onChange={setGlcmPairIdx} display={`#${glcmPairIdx + 1}`} />
                     </div>
                   )}
 
                   {lecture.id === 4 && activeMode === 'lbp' && (
-                    <p className="text-xs text-slate-300 leading-relaxed">
-                      الحلقة الذهبية تتحرك <strong className="text-amber-300">مع عقارب الساعة</strong> بدءاً من أعلى اليسار (2⁷ = 128). الجيران الأخضر ≥ 4 (قيمتهم 1) يعطون الناتج <span className="font-mono-num text-emerald-300 font-bold">197</span>.
+                    <p className="text-[12.5px] text-[var(--text-muted)] leading-relaxed">
+                      انقر مباشرةً على أي بكسل داخل المشهد الـ 3D لنقل نافذة الـ <span className="font-mono-num font-bold text-[var(--text-primary)]">3×3</span> ومشاهدة الحلقة الذهبية مع عقارب الساعة (<span className="font-mono-num">2⁷ → 2⁰</span>).
                     </p>
                   )}
 
                   {lecture.id === 4 && activeMode === 'sobel' && (
                     <div className="space-y-2.5">
-                      <SliderRow
-                        label="تحريك نافذة 3×3"
-                        value={sobelWinIdx}
-                        min={0}
-                        max={8}
-                        step={1}
-                        onChange={setSobelWinIdx}
-                        display={`(${Math.floor(sobelWinIdx / 3)},${sobelWinIdx % 3})`}
-                      />
+                      <SliderRow label="نافذة 3×3 (أو انقر على خلية الناتج)" value={sobelWinIdx} min={0} max={8} step={1} onChange={setSobelWinIdx} display={`(${Math.floor(sobelWinIdx / 3)},${sobelWinIdx % 3})`} />
                       <div className="grid grid-cols-4 gap-1.5">
                         {(['Gx', 'Gy', 'G', 'Edges'] as const).map((ly) => (
                           <button
                             key={ly}
                             type="button"
                             onClick={() => setSobelLayer(ly)}
-                            className={`py-1.5 rounded-lg text-xs font-bold font-mono-num border cursor-pointer ${
-                              sobelLayer === ly
-                                ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50'
-                                : 'bg-slate-900 text-slate-400 border-slate-800'
+                            style={sobelLayer === ly ? { backgroundColor: 'var(--admin-ink)', color: 'var(--admin-ink-fg)' } : undefined}
+                            className={`py-1.5 rounded-xl text-xs font-bold font-mono-num border cursor-pointer ${
+                              sobelLayer === ly ? 'border-transparent' : 'bg-[var(--surface-card)] text-[var(--text-muted)] border-[var(--border)]'
                             }`}
                           >
                             {ly}
@@ -562,65 +634,28 @@ export function LectureStudio({
                   )}
 
                   {lecture.id === 5 && activeMode === 'block' && (
-                    <ToggleBtn
-                      active={cmfRotated}
-                      onClick={() => setCmfRotated((v) => !v)}
-                      label="تدوير المنطقة المنسوخة (يُفشل Block-based)"
-                      danger
-                    />
+                    <ToggleBtn active={cmfRotated} onClick={() => setCmfRotated((v) => !v)} label="تدوير المنطقة المنسوخة (يفشل Block-based)" danger />
                   )}
 
                   {lecture.id === 5 && activeMode === 'keypoint' && (
                     <div className="space-y-2.5">
-                      <SliderRow
-                        label="دوران المنطقة المنسوخة"
-                        value={kpRotation}
-                        min={0}
-                        max={60}
-                        step={2}
-                        onChange={setKpRotation}
-                        display={`${kpRotation}°`}
-                      />
-                      <SliderRow
-                        label="نسبة التكبير (Scale)"
-                        value={kpScale}
-                        min={0.7}
-                        max={1.3}
-                        step={0.05}
-                        onChange={setKpScale}
-                        display={`${kpScale.toFixed(2)}×`}
-                      />
+                      <SliderRow label="دوران المنطقة" value={kpRotation} min={0} max={60} step={2} onChange={setKpRotation} display={`${kpRotation}°`} />
+                      <SliderRow label="التكبير (Scale)" value={kpScale} min={0.7} max={1.3} step={0.05} onChange={setKpScale} display={`${kpScale.toFixed(2)}×`} />
                     </div>
                   )}
 
                   {lecture.id === 6 && activeMode === 'pyramid' && (
-                    <SliderRow
-                      label="فصل طبقات الهرم (Explode)"
-                      value={siftExplode}
-                      min={0}
-                      max={1}
-                      step={0.05}
-                      onChange={setSiftExplode}
-                      display={`${Math.round(siftExplode * 100)}%`}
-                    />
+                    <SliderRow label="فصل طبقات الهرم" value={siftExplode} min={0} max={1} step={0.05} onChange={setSiftExplode} display={`${Math.round(siftExplode * 100)}%`} />
                   )}
 
                   {lecture.id === 6 && activeMode === 'extrema26' && (
-                    <p className="text-xs text-slate-300 leading-relaxed">
-                      البكسل المركزي باللون الأخضر (42) يُقارن بـ <strong className="text-cyan-300">26 جاراً</strong> (8 بنفس الطبقة + 9 فوق + 9 تحت). بما أنه أكبر من الجميع، فهو Local Maximum.
+                    <p className="text-[12.5px] text-[var(--text-muted)] leading-relaxed">
+                      البكسل المركزي (42) يُقارَن بـ <strong className="text-[var(--text-primary)]">26 جاراً</strong> في الطبقات الثلاث. بما أنه أكبر من الجميع فهو Local Maximum.
                     </p>
                   )}
 
                   {lecture.id === 6 && activeMode === 'descriptor128' && (
-                    <SliderRow
-                      label="البلوك الفرعي (4×4)"
-                      value={siftSubBlock}
-                      min={0}
-                      max={15}
-                      step={1}
-                      onChange={setSiftSubBlock}
-                      display={`#${siftSubBlock + 1} / 16`}
-                    />
+                    <SliderRow label="البلوك الفرعي (أو انقر عليه 3D)" value={siftSubBlock} min={0} max={15} step={1} onChange={setSiftSubBlock} display={`#${siftSubBlock + 1} / 16`} />
                   )}
 
                   {lecture.id === 6 && activeMode === 'attacks' && (
@@ -637,10 +672,9 @@ export function LectureStudio({
                           key={a.id}
                           type="button"
                           onClick={() => setCmfAttack(a.id)}
-                          className={`py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer ${
-                            cmfAttack === a.id
-                              ? 'bg-violet-500/20 text-violet-200 border-violet-400/50'
-                              : 'bg-slate-900 text-slate-400 border-slate-800'
+                          style={cmfAttack === a.id ? { backgroundColor: 'var(--admin-ink)', color: 'var(--admin-ink-fg)' } : undefined}
+                          className={`py-1.5 rounded-xl text-[11px] font-semibold border cursor-pointer ${
+                            cmfAttack === a.id ? 'border-transparent' : 'bg-[var(--surface-card)] text-[var(--text-muted)] border-[var(--border)]'
                           }`}
                         >
                           {a.label}
@@ -650,70 +684,27 @@ export function LectureStudio({
                   )}
 
                   {lecture.id === 7 && activeMode === 'vanishing' && (
-                    <ToggleBtn
-                      active={vpTampered}
-                      onClick={() => setVpTampered((v) => !v)}
-                      label="تحريك نقطة التلاشي (انحراف Orthocenter عن المنتصف)"
-                      danger
-                    />
+                    <ToggleBtn active={vpTampered} onClick={() => setVpTampered((v) => !v)} label="انحراف نقطة التلاشي (Orthocenter)" danger />
                   )}
 
                   {lecture.id === 7 && activeMode === 'reflection' && (
-                    <ToggleBtn
-                      active={refTampered}
-                      onClick={() => setRefTampered((v) => !v)}
-                      label="تزوير موقع الانعكاس (كسر نقطة التلاقي)"
-                      danger
-                    />
+                    <ToggleBtn active={refTampered} onClick={() => setRefTampered((v) => !v)} label="كسر تناسق الانعكاس الحقيقي" danger />
                   )}
 
                   {lecture.id === 7 && activeMode === 'shadow' && (
                     <div className="space-y-2.5">
-                      <SliderRow
-                        label="موقع الشمس"
-                        value={sunAzimuth}
-                        min={-55}
-                        max={55}
-                        step={5}
-                        onChange={setSunAzimuth}
-                        display={`${sunAzimuth}°`}
-                      />
-                      <ToggleBtn
-                        active={shadowTampered}
-                        onClick={() => setShadowTampered((v) => !v)}
-                        label="إضافة جسم مدمج بظل متعارض"
-                        danger
-                      />
+                      <SliderRow label="موقع الشمس" value={sunAzimuth} min={-55} max={55} step={5} onChange={setSunAzimuth} display={`${sunAzimuth}°`} />
+                      <ToggleBtn active={shadowTampered} onClick={() => setShadowTampered((v) => !v)} label="إضافة جسم بظل متعارض" danger />
                     </div>
                   )}
 
                   {lecture.id === 7 && activeMode === 'dct' && (
                     <div className="space-y-2.5">
-                      <ToggleBtn
-                        active={dctShowZigZag}
-                        onClick={() => setDctShowZigZag((v) => !v)}
-                        label="إظهار مسار Zig-Zag (مثال DC=85)"
-                      />
+                      <ToggleBtn active={dctShowZigZag} onClick={() => setDctShowZigZag((v) => !v)} label="إظهار مسار Zig-Zag (DC=85)" />
                       {dctShowZigZag ? (
-                        <SliderRow
-                          label="خطوة Zig-Zag"
-                          value={zzStep}
-                          min={1}
-                          max={63}
-                          step={1}
-                          onChange={setZzStep}
-                          display={`${zzStep + 1} / 64`}
-                        />
+                        <SliderRow label="خطوة المسار (أو انقر على عمود 3D)" value={zzStep} min={1} max={63} step={1} onChange={setZzStep} display={`${zzStep + 1} / 64`} />
                       ) : (
-                        <SliderRow
-                          label="شدة التكميم (Quant Scale)"
-                          value={qScale}
-                          min={0.5}
-                          max={3.0}
-                          step={0.25}
-                          onChange={setQScale}
-                          display={`${qScale.toFixed(2)}×`}
-                        />
+                        <SliderRow label="شدة التكميم" value={qScale} min={0.5} max={3.0} step={0.25} onChange={setQScale} display={`${qScale.toFixed(2)}×`} />
                       )}
                     </div>
                   )}
@@ -722,18 +713,20 @@ export function LectureStudio({
                     <div className="space-y-2.5">
                       <SliderRow label="الخطوة الأولى (b)" value={djB} min={1} max={6} step={1} onChange={setDjB} display={`b = ${djB}`} />
                       <SliderRow label="الخطوة الثانية (a)" value={djA} min={1} max={6} step={1} onChange={setDjA} display={`a = ${djA}`} />
-                      <div className="flex gap-1.5">
+                      <div className="grid grid-cols-2 gap-1.5">
                         <button
                           type="button"
                           onClick={() => { setDjB(3); setDjA(2); }}
-                          className="flex-1 py-1.5 rounded-lg text-[11px] font-bold bg-rose-500/15 text-rose-200 border border-rose-500/35 cursor-pointer"
+                          style={{ backgroundColor: 'var(--pastel-rose)', color: 'var(--pastel-rose-accent)', borderColor: 'var(--pastel-rose-border)' }}
+                          className="py-1.5 rounded-xl text-[11px] font-bold border cursor-pointer"
                         >
                           3 → 2 (خانات فارغة)
                         </button>
                         <button
                           type="button"
                           onClick={() => { setDjB(2); setDjA(3); }}
-                          className="flex-1 py-1.5 rounded-lg text-[11px] font-bold bg-amber-500/15 text-amber-200 border border-amber-500/35 cursor-pointer"
+                          style={{ backgroundColor: 'var(--pastel-peach)', color: 'var(--pastel-peach-accent)', borderColor: 'var(--pastel-peach-border)' }}
+                          className="py-1.5 rounded-xl text-[11px] font-bold border cursor-pointer"
                         >
                           2 → 3 (قمم مزدوجة)
                         </button>
@@ -742,50 +735,78 @@ export function LectureStudio({
                   )}
                 </div>
 
-                {/* Exam Trap Callout */}
-                <div className="rounded-xl p-3 bg-amber-500/10 border border-amber-500/25">
-                  <p className="text-[11px] font-bold text-amber-300 mb-1">مصيدة امتحان (Exam Trap)</p>
-                  <p className="text-xs text-slate-200 leading-relaxed">{lecture.examTrap}</p>
+                {/* Calm Pastel Exam Trap Card */}
+                <div
+                  style={{
+                    backgroundColor: 'var(--pastel-peach)',
+                    borderColor: 'var(--pastel-peach-border)',
+                  }}
+                  className="rounded-[18px] p-3.5 border"
+                >
+                  <p
+                    style={{ color: 'var(--pastel-peach-accent)' }}
+                    className="text-[11px] font-bold mb-1"
+                  >
+                    مصيدة امتحان (Exam Trap)
+                  </p>
+                  <p className="text-[12.5px] text-[var(--text-primary)] leading-relaxed">
+                    {lecture.examTrap}
+                  </p>
                 </div>
 
-                {/* Cross-link buttons to Problem Solver Lab */}
+                {/* Linked Numerical Solvers */}
                 {lecture.linkedSolvers.length > 0 && (
-                  <div className="space-y-1.5">
-                    <p className="text-[11px] font-bold text-slate-400">حل المسائل العملية بالـ 3D:</p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {lecture.linkedSolvers.map((sid) => (
-                        <button
-                          key={sid}
-                          type="button"
-                          onClick={() => onJumpToSolver(sid)}
-                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-cyan-500/15 text-cyan-200 border border-cyan-400/35 hover:bg-cyan-500/25 cursor-pointer"
-                        >
-                          <Calculator className="w-3.5 h-3.5" />
-                          <span>مسألة {sid.toUpperCase()}</span>
-                          <ChevronLeft className="w-3.5 h-3.5" />
-                        </button>
-                      ))}
-                    </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {lecture.linkedSolvers.map((sid) => (
+                      <button
+                        key={sid}
+                        type="button"
+                        onClick={() => onJumpToSolver(sid)}
+                        style={{
+                          backgroundColor: 'var(--pastel-mint)',
+                          color: 'var(--pastel-mint-accent)',
+                          borderColor: 'var(--pastel-mint-border)',
+                        }}
+                        className="flex items-center gap-1.5 px-3.5 py-2 rounded-full text-[12px] font-bold border cursor-pointer hover:opacity-90"
+                      >
+                        <Calculator className="w-3.5 h-3.5" />
+                        <span>حل مسألة {sid.toUpperCase()}</span>
+                        <ChevronLeft className="w-3.5 h-3.5" />
+                      </button>
+                    ))}
                   </div>
                 )}
               </>
             ) : (
-              /* Concise Bilingual Notes */
               <div className="space-y-2.5">
-                <p className="text-xs text-slate-300 leading-relaxed">{lecture.summary}</p>
+                <p className="text-[12.5px] text-[var(--text-muted)] leading-relaxed">
+                  {lecture.summary}
+                </p>
                 {lecture.concepts.map((c, idx) => (
-                  <div key={idx} className="glass-panel rounded-xl p-3 space-y-1.5">
+                  <div key={idx} className="bento-subcard rounded-[18px] p-3.5 space-y-1.5">
                     <div className="flex items-baseline justify-between gap-2">
-                      <h3 className="text-xs sm:text-sm font-bold text-slate-100">{c.titleAr}</h3>
-                      <span className="text-[10px] font-mono-num text-cyan-400 shrink-0">{c.termEn}</span>
+                      <h3 className="text-[13px] font-bold text-[var(--text-primary)]">{c.titleAr}</h3>
+                      <span
+                        style={{ color: 'var(--pastel-sky-accent)' }}
+                        className="text-[10.5px] font-mono-num shrink-0 font-semibold"
+                      >
+                        {c.termEn}
+                      </span>
                     </div>
-                    <ul className="space-y-1 text-xs text-slate-300 leading-relaxed list-disc pr-4">
+                    <ul className="space-y-1 text-[12px] text-[var(--text-muted)] leading-relaxed list-disc pr-4">
                       {c.bullets.map((b, i) => (
                         <li key={i}>{b}</li>
                       ))}
                     </ul>
                     {c.formula && (
-                      <div className="mt-2 px-2.5 py-1.5 rounded-lg bg-[#070b14] border border-slate-800 text-[11px] font-mono-num text-emerald-300 text-center">
+                      <div
+                        style={{
+                          backgroundColor: 'var(--pastel-sky)',
+                          color: 'var(--pastel-sky-accent)',
+                          borderColor: 'var(--pastel-sky-border)',
+                        }}
+                        className="mt-2 px-3 py-1.5 rounded-xl border text-[11.5px] font-mono-num text-center font-semibold"
+                      >
                         {c.formula}
                       </div>
                     )}
@@ -818,10 +839,10 @@ function SliderRow({
   display: string;
 }) {
   return (
-    <div className="space-y-1">
-      <div className="flex items-center justify-between text-xs">
-        <span className="text-slate-300 font-semibold">{label}</span>
-        <span className="font-mono-num text-cyan-300 font-bold">{display}</span>
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between text-[12px]">
+        <span className="text-[var(--text-muted)] font-medium">{label}</span>
+        <span className="font-mono-num font-bold text-[var(--text-primary)]">{display}</span>
       </div>
       <input
         type="range"
@@ -847,23 +868,39 @@ function ToggleBtn({
   label: string;
   danger?: boolean;
 }) {
+  const activeStyle = active
+    ? danger
+      ? {
+          backgroundColor: 'var(--pastel-rose)',
+          color: 'var(--pastel-rose-accent)',
+          borderColor: 'var(--pastel-rose-border)',
+        }
+      : {
+          backgroundColor: 'var(--pastel-mint)',
+          color: 'var(--pastel-mint-accent)',
+          borderColor: 'var(--pastel-mint-border)',
+        }
+    : undefined;
+
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
-        active
-          ? danger
-            ? 'bg-rose-500/20 text-rose-200 border-rose-400/50'
-            : 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50'
-          : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-700'
+      style={activeStyle}
+      className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-[12px] font-semibold border transition-all cursor-pointer ${
+        active ? '' : 'bg-[var(--surface-card)] text-[var(--text-muted)] border-[var(--border)] hover:text-[var(--text-primary)]'
       }`}
     >
       <span className="text-right">{label}</span>
       <span
-        className={`w-2.5 h-2.5 rounded-full shrink-0 mr-2 ${
-          active ? (danger ? 'bg-rose-400' : 'bg-emerald-400') : 'bg-slate-600'
-        }`}
+        style={{
+          backgroundColor: active
+            ? danger
+              ? 'var(--pastel-rose-accent)'
+              : 'var(--pastel-mint-accent)'
+            : 'var(--surface-alt)',
+        }}
+        className="w-2.5 h-2.5 rounded-full shrink-0 mr-2"
       />
     </button>
   );

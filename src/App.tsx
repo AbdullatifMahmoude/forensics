@@ -1,17 +1,36 @@
-import { useState } from 'react';
-import { Box, Calculator, GraduationCap, ShieldCheck } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Box, Calculator, GraduationCap, Moon, ShieldCheck, Sun } from 'lucide-react';
 import { LectureStudio } from './components/LectureStudio';
 import { ProblemSolverStudio } from './components/ProblemSolverStudio';
 import { QuestionBankView } from './components/QuestionBankView';
 import type { SolverId } from './data/lectures';
 
 type AppTab = 'lectures' | 'solvers' | 'quiz';
+type Theme = 'light' | 'dark';
+
+function getInitialTheme(): Theme {
+  try {
+    return localStorage.getItem('forensics_theme') === 'dark' ? 'dark' : 'light';
+  } catch {
+    return 'light';
+  }
+}
 
 export function App() {
   const [tab, setTab] = useState<AppTab>('lectures');
+  const [theme, setTheme] = useState<Theme>(getInitialTheme);
   const [activeLectureId, setActiveLectureId] = useState<number>(1);
   const [activeSolver, setActiveSolver] = useState<SolverId>('glcm');
   const [quizLecFilter, setQuizLecFilter] = useState<number | 'all'>('all');
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem('forensics_theme', theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
 
   const handleJumpToSolver = (solverId: SolverId) => {
     setActiveSolver(solverId);
@@ -24,50 +43,72 @@ export function App() {
   };
 
   return (
-    <div className="h-screen supports-[height:100dvh]:h-[100dvh] w-full flex flex-col overflow-hidden bg-[#070B14] text-slate-100">
-      {/* Compact Top Navigation Bar */}
-      <header className="h-13 shrink-0 px-3 sm:px-4 flex items-center justify-between gap-2 border-b border-slate-800/90 bg-[#070B14]/95 backdrop-blur-md z-20">
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-cyan-500/15 border border-cyan-400/35 flex items-center justify-center shrink-0">
-            <ShieldCheck className="w-4.5 h-4.5 text-cyan-300" />
-          </div>
-          <div className="min-w-0">
-            <h1 className="text-xs sm:text-sm font-extrabold text-slate-100 truncate leading-tight">
-              Image Forensics 3D
+    <div className="h-screen supports-[height:100dvh]:h-[100dvh] w-full flex flex-col overflow-hidden bg-[var(--surface)] text-[var(--text-primary)]">
+      {/* Calm Frameless Top Bar (Top Chef Admin / Panze-Inspired) */}
+      <header className="h-[60px] shrink-0 px-3 sm:px-5 flex items-center justify-between gap-2 bg-[var(--surface)] border-b border-[var(--border-subtle)] lg:border-b-0 z-20">
+        {/* Brand Wordmark */}
+        <button
+          type="button"
+          onClick={() => setTab('lectures')}
+          className="flex items-center gap-2.5 min-w-0 cursor-pointer text-start"
+        >
+          <span
+            style={{ backgroundColor: 'var(--admin-ink)', color: 'var(--admin-ink-fg)' }}
+            className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 shadow-xs"
+          >
+            <ShieldCheck className="w-[18px] h-[18px]" />
+          </span>
+          <div className="min-w-0 leading-tight">
+            <h1 className="text-[14px] sm:text-[15.5px] font-bold tracking-tight truncate">
+              Image Forensics
             </h1>
-            <p className="text-[10px] text-slate-400 font-mono-num leading-tight hidden sm:block">
-              FCS482 • 7 Lectures • Dr. Mai Kamal 2026
+            <p className="text-[10.5px] text-[var(--text-subtle)] font-mono-num hidden sm:block">
+              FCS482 • 3D Studio
             </p>
           </div>
-        </div>
+        </button>
 
-        {/* Main 3-tab navigation */}
-        <nav className="flex items-center gap-1 bg-slate-900/90 p-1 rounded-xl border border-slate-800 shrink-0">
-          <NavBtn
+        {/* Center Solid Ink Pill Switcher */}
+        <nav className="flex items-center gap-1.5 shrink-0" aria-label="التنقل الرئيسي">
+          <NavPill
             active={tab === 'lectures'}
             onClick={() => setTab('lectures')}
             icon={<Box className="w-3.5 h-3.5" />}
-            label="المحاضرات 3D"
+            label="المحاضرات"
           />
-          <NavBtn
+          <NavPill
             active={tab === 'solvers'}
             onClick={() => setTab('solvers')}
             icon={<Calculator className="w-3.5 h-3.5" />}
-            label="المسائل 3D"
+            label="المسائل"
           />
-          <NavBtn
+          <NavPill
             active={tab === 'quiz'}
             onClick={() => {
               setQuizLecFilter('all');
               setTab('quiz');
             }}
             icon={<GraduationCap className="w-3.5 h-3.5" />}
-            label="بنك الأسئلة"
+            label="الأسئلة"
           />
         </nav>
+
+        {/* Circular Calm Theme Toggle */}
+        <button
+          type="button"
+          onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+          aria-label={theme === 'dark' ? 'الوضع الفاتح' : 'الوضع الليلي'}
+          className="h-9 w-9 sm:h-10 sm:w-10 rounded-full border border-[var(--border)] bg-[var(--admin-circle-bg)] hover:bg-[var(--admin-circle-hover)] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+        >
+          {theme === 'dark' ? (
+            <Sun className="w-4 h-4 text-amber-400" />
+          ) : (
+            <Moon className="w-4 h-4 text-[var(--text-primary)]" />
+          )}
+        </button>
       </header>
 
-      {/* Main Content Area */}
+      {/* Main Workspace */}
       <main className="flex-1 min-h-0 flex flex-col overflow-hidden">
         {tab === 'lectures' && (
           <LectureStudio
@@ -89,7 +130,7 @@ export function App() {
   );
 }
 
-function NavBtn({
+function NavPill({
   active,
   onClick,
   icon,
@@ -104,10 +145,15 @@ function NavBtn({
     <button
       type="button"
       onClick={onClick}
-      className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+      style={
         active
-          ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/40'
-          : 'text-slate-400 hover:text-slate-200 border border-transparent'
+          ? { backgroundColor: 'var(--admin-ink)', color: 'var(--admin-ink-fg)' }
+          : undefined
+      }
+      className={`h-9 sm:h-10 px-3 sm:px-4 rounded-full flex items-center gap-1.5 text-[12px] sm:text-[13px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
+        active
+          ? 'shadow-xs'
+          : 'border border-[var(--border)] bg-[var(--admin-circle-bg)] text-[var(--text-muted)] hover:bg-[var(--admin-circle-hover)] hover:text-[var(--text-primary)]'
       }`}
     >
       {icon}

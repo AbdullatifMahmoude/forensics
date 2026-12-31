@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Award, CheckCircle2, Clock, RotateCcw, XCircle } from 'lucide-react';
+import { Award, CheckCircle2, Clock, RotateCcw, Target, TrendingUp, XCircle, AlertTriangle } from 'lucide-react';
 import { QUESTION_BANK, type ExamQuestion, type QuestionType } from '../data/questionBank';
 
 const STORAGE_KEY = 'fcs482-forensics-progress-v1';
@@ -28,7 +28,6 @@ export function QuestionBankView({ initialLectureFilter = 'all' }: QuestionBankV
   const [typeFilter, setTypeFilter] = useState<QuestionType | 'all'>('all');
   const [mistakesOnly, setMistakesOnly] = useState(false);
 
-  // Mock Exam state (25 random balanced questions)
   const [examQuestions, setExamQuestions] = useState<ExamQuestion[]>([]);
   const [examAnswers, setExamAnswers] = useState<Record<string, number>>({});
   const [examSubmitted, setExamSubmitted] = useState(false);
@@ -89,7 +88,6 @@ export function QuestionBankView({ initialLectureFilter = 'all' }: QuestionBankV
         }
       }
     }
-
     return { answered, correct, accuracy, weakestLec, lowestPct };
   }, [progress]);
 
@@ -117,75 +115,86 @@ export function QuestionBankView({ initialLectureFilter = 'all' }: QuestionBankV
   };
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto custom-scroll bg-[#070b14]">
+    <div className="flex-1 min-h-0 overflow-y-auto custom-scroll bg-[var(--surface)]">
       <div className="max-w-4xl mx-auto p-3.5 sm:p-5 space-y-4">
-        {/* Mastery Header */}
-        <div className="glass-panel rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="grid grid-cols-3 gap-3 text-center sm:text-right flex-1">
-            <div>
-              <div className="text-[11px] text-slate-400">تم حلها</div>
-              <div className="text-lg font-extrabold font-mono-num text-cyan-300">
-                {stats.answered}/{QUESTION_BANK.length}
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] text-slate-400">الدقة</div>
-              <div className="text-lg font-extrabold font-mono-num text-emerald-300">{stats.accuracy}%</div>
-            </div>
-            <div>
-              <div className="text-[11px] text-slate-400">أضعف محاضرة</div>
-              <div className="text-lg font-extrabold text-amber-300">
-                {stats.weakestLec ? `م${stats.weakestLec} (${stats.lowestPct}%)` : '—'}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={startMockExam}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-amber-500/20 text-amber-200 border border-amber-400/40 hover:bg-amber-500/30 cursor-pointer"
-            >
-              <Award className="w-4 h-4" />
-              امتحان تجريبي (25 سؤال)
-            </button>
-            <button
-              type="button"
-              onClick={resetProgress}
-              title="مسح التقدم"
-              className="p-2 rounded-xl bg-slate-900 text-slate-400 border border-slate-800 hover:text-rose-300 cursor-pointer"
-            >
-              <RotateCcw className="w-4 h-4" />
-            </button>
-          </div>
+        {/* Top Chef Admin-Style Bento Stat Cards */}
+        <div className="grid grid-cols-3 gap-2.5 sm:gap-3.5">
+          <KpiCard
+            label="تم حلها"
+            value={`${stats.answered}/${QUESTION_BANK.length}`}
+            icon={<Target className="w-[18px] h-[18px]" />}
+            bg="var(--pastel-sky)"
+            fg="var(--pastel-sky-accent)"
+          />
+          <KpiCard
+            label="الدقة"
+            value={`${stats.accuracy}%`}
+            icon={<TrendingUp className="w-[18px] h-[18px]" />}
+            bg="var(--pastel-mint)"
+            fg="var(--pastel-mint-accent)"
+          />
+          <KpiCard
+            label="أضعف محاضرة"
+            value={stats.weakestLec ? `م${stats.weakestLec}` : '—'}
+            icon={<AlertTriangle className="w-[18px] h-[18px]" />}
+            bg="var(--pastel-peach)"
+            fg="var(--pastel-peach-accent)"
+          />
         </div>
 
-        {/* Mode Toggle */}
+        {/* Actions Bar */}
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={startMockExam}
+            style={{ backgroundColor: 'var(--admin-ink)', color: 'var(--admin-ink-fg)' }}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-full text-xs sm:text-[13px] font-bold shadow-xs cursor-pointer hover:opacity-92 transition-opacity"
+          >
+            <Award className="w-4 h-4" />
+            امتحان فاينال تجريبي (25 سؤال)
+          </button>
+          <button
+            type="button"
+            onClick={resetProgress}
+            title="مسح التقدم"
+            className="h-10 w-10 rounded-full border border-[var(--border)] bg-[var(--admin-circle-bg)] text-[var(--text-muted)] hover:bg-[var(--admin-circle-hover)] flex items-center justify-center cursor-pointer"
+          >
+            <RotateCcw className="w-4 h-4" />
+          </button>
+        </div>
+
         {mode === 'exam' ? (
           <div className="space-y-3">
-            <div className="flex items-center justify-between glass-panel rounded-xl px-3.5 py-2.5">
-              <div className="flex items-center gap-2 text-xs font-bold text-amber-300">
-                <Clock className="w-4 h-4" />
+            <div className="bento-card rounded-[20px] px-4 py-3 flex items-center justify-between">
+              <div className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)]">
+                <Clock className="w-4 h-4" style={{ color: 'var(--pastel-peach-accent)' }} />
                 <span className="font-mono-num">{formatTime(examSeconds)}</span>
-                <span className="text-slate-400">
-                  • تمت الإجابة على {Object.keys(examAnswers).length}/{examQuestions.length}
+                <span className="text-[var(--text-subtle)] font-normal">
+                  • تم حل {Object.keys(examAnswers).length}/{examQuestions.length}
                 </span>
               </div>
               <button
                 type="button"
                 onClick={() => setMode('practice')}
-                className="text-xs font-bold text-slate-300 hover:text-cyan-300 cursor-pointer"
+                className="text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
               >
                 العودة لبنك الأسئلة
               </button>
             </div>
 
             {examSubmitted && (
-              <div className="rounded-2xl p-4 bg-emerald-500/15 border border-emerald-400/40 text-center space-y-1">
-                <p className="text-base font-extrabold text-emerald-200">
-                  نتيجتك: <span className="font-mono-num">{examScore} / {examQuestions.length}</span> ({Math.round((examScore / examQuestions.length) * 100)}%)
+              <div
+                style={{
+                  backgroundColor: 'var(--pastel-mint)',
+                  borderColor: 'var(--pastel-mint-border)',
+                  color: 'var(--pastel-mint-accent)',
+                }}
+                className="rounded-[22px] p-4 border text-center space-y-1"
+              >
+                <p className="text-base font-extrabold">
+                  نتيجتك: <span className="font-mono-num">{examScore}/{examQuestions.length}</span> ({Math.round((examScore / examQuestions.length) * 100)}%)
                 </p>
-                <p className="text-xs text-slate-300">الزمن: {formatTime(examSeconds)} — راجع الإجابات والشروحات بالأسفل.</p>
+                <p className="text-xs opacity-85">الزمن: {formatTime(examSeconds)} — راجع الإجابات والتفسير بالأسفل.</p>
               </div>
             )}
 
@@ -208,7 +217,8 @@ export function QuestionBankView({ initialLectureFilter = 'all' }: QuestionBankV
               <button
                 type="button"
                 onClick={() => setExamSubmitted(true)}
-                className="w-full py-3 rounded-xl text-sm font-extrabold bg-emerald-500 text-slate-950 hover:bg-emerald-400 transition-colors cursor-pointer"
+                style={{ backgroundColor: 'var(--admin-ink)', color: 'var(--admin-ink-fg)' }}
+                className="w-full py-3.5 rounded-full text-sm font-bold shadow-sm cursor-pointer"
               >
                 تسليم الامتحان وإظهار النتيجة
               </button>
@@ -216,23 +226,25 @@ export function QuestionBankView({ initialLectureFilter = 'all' }: QuestionBankV
           </div>
         ) : (
           <>
-            {/* Practice Filters */}
+            {/* Calm Pill Filters */}
             <div className="space-y-2">
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
-                {(['all', 1, 2, 3, 4, 5, 6, 7] as const).map((lec) => (
-                  <button
-                    key={String(lec)}
-                    type="button"
-                    onClick={() => setLecFilter(lec)}
-                    className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
-                      lecFilter === lec
-                        ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/50'
-                        : 'bg-slate-900 text-slate-400 border-slate-800'
-                    }`}
-                  >
-                    {lec === 'all' ? 'الكل (70)' : `م${lec} (10)`}
-                  </button>
-                ))}
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                {(['all', 1, 2, 3, 4, 5, 6, 7] as const).map((lec) => {
+                  const active = lecFilter === lec;
+                  return (
+                    <button
+                      key={String(lec)}
+                      type="button"
+                      onClick={() => setLecFilter(lec)}
+                      style={active ? { backgroundColor: 'var(--admin-ink)', color: 'var(--admin-ink-fg)' } : undefined}
+                      className={`shrink-0 h-9 px-3.5 rounded-full text-xs font-semibold border cursor-pointer transition-all ${
+                        active ? 'border-transparent shadow-xs' : 'bg-[var(--admin-circle-bg)] text-[var(--text-muted)] border-[var(--border)] hover:bg-[var(--admin-circle-hover)]'
+                      }`}
+                    >
+                      {lec === 'all' ? 'الكل (70)' : `م${lec} (10)`}
+                    </button>
+                  );
+                })}
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 {[
@@ -240,27 +252,28 @@ export function QuestionBankView({ initialLectureFilter = 'all' }: QuestionBankV
                   { id: 'mcq', label: 'اختياري' },
                   { id: 'numerical', label: 'مسائل' },
                   { id: 'tf', label: 'صح / خطأ' },
-                ].map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setTypeFilter(t.id as QuestionType | 'all')}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
-                      typeFilter === t.id
-                        ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
-                        : 'bg-slate-900 text-slate-400 border-slate-800'
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
+                ].map((t) => {
+                  const active = typeFilter === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setTypeFilter(t.id as QuestionType | 'all')}
+                      style={active ? { backgroundColor: 'var(--pastel-sky)', color: 'var(--pastel-sky-accent)', borderColor: 'var(--pastel-sky-border)' } : undefined}
+                      className={`px-3 py-1 rounded-full text-[11.5px] font-semibold border cursor-pointer ${
+                        active ? '' : 'bg-[var(--surface-card)] text-[var(--text-muted)] border-[var(--border)]'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  );
+                })}
                 <button
                   type="button"
                   onClick={() => setMistakesOnly((v) => !v)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer mr-auto ${
-                    mistakesOnly
-                      ? 'bg-rose-500/20 text-rose-200 border-rose-400/40'
-                      : 'bg-slate-900 text-slate-400 border-slate-800'
+                  style={mistakesOnly ? { backgroundColor: 'var(--pastel-rose)', color: 'var(--pastel-rose-accent)', borderColor: 'var(--pastel-rose-border)' } : undefined}
+                  className={`px-3 py-1 rounded-full text-[11.5px] font-semibold border cursor-pointer mr-auto ${
+                    mistakesOnly ? '' : 'bg-[var(--surface-card)] text-[var(--text-muted)] border-[var(--border)]'
                   }`}
                 >
                   أخطائي فقط
@@ -269,11 +282,11 @@ export function QuestionBankView({ initialLectureFilter = 'all' }: QuestionBankV
             </div>
 
             {filteredQuestions.length === 0 ? (
-              <div className="glass-panel rounded-2xl p-8 text-center text-sm text-slate-400">
+              <div className="bento-card rounded-[24px] p-10 text-center text-sm text-[var(--text-subtle)]">
                 لا توجد أسئلة مطابقة لهذا الفلتر حالياً.
               </div>
             ) : (
-              <div className="space-y-3 pb-6">
+              <div className="space-y-3 pb-8">
                 {filteredQuestions.map((q, idx) => (
                   <QuestionCard
                     key={q.id}
@@ -293,6 +306,37 @@ export function QuestionBankView({ initialLectureFilter = 'all' }: QuestionBankV
   );
 }
 
+function KpiCard({
+  label,
+  value,
+  icon,
+  bg,
+  fg,
+}: {
+  label: string;
+  value: string;
+  icon: React.ReactNode;
+  bg: string;
+  fg: string;
+}) {
+  return (
+    <div className="bento-card rounded-[22px] sm:rounded-[26px] p-3.5 sm:p-4 flex flex-col justify-between">
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-[11px] sm:text-[12px] font-semibold text-[var(--text-subtle)] pt-1">{label}</p>
+        <span
+          style={{ backgroundColor: bg, color: fg }}
+          className="h-8 w-8 sm:h-10 sm:w-10 rounded-full flex items-center justify-center shrink-0"
+        >
+          {icon}
+        </span>
+      </div>
+      <p className="mt-2.5 text-[18px] sm:text-[23px] font-extrabold font-mono-num text-[var(--text-primary)] leading-tight">
+        {value}
+      </p>
+    </div>
+  );
+}
+
 function QuestionCard({
   index,
   question,
@@ -307,21 +351,24 @@ function QuestionCard({
   onSelect: (idx: number) => void;
 }) {
   return (
-    <div className="glass-panel rounded-2xl p-3.5 sm:p-4 space-y-2.5">
+    <article className="bento-card rounded-[22px] p-4 sm:p-5 space-y-2.5">
       <div className="flex items-center justify-between gap-2 text-[11px]">
         <div className="flex items-center gap-1.5">
-          <span className="px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-400/30 font-bold">
+          <span
+            style={{ backgroundColor: 'var(--pastel-sky)', color: 'var(--pastel-sky-accent)' }}
+            className="px-2.5 py-0.5 rounded-full font-bold"
+          >
             م{question.lecture}
           </span>
-          <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-bold">
+          <span className="px-2.5 py-0.5 rounded-full bg-[var(--surface-muted)] text-[var(--text-muted)] font-semibold">
             {question.type === 'numerical' ? 'مسألة' : question.type === 'tf' ? 'صح/خطأ' : 'اختياري'}
           </span>
         </div>
-        <span className="font-mono-num text-slate-500">#{index}</span>
+        <span className="font-mono-num text-[var(--text-subtle)]">#{index}</span>
       </div>
 
-      <p className="text-sm font-bold text-slate-100 leading-relaxed">{question.promptAr}</p>
-      <p className="text-xs text-slate-400 font-mono-num text-left" dir="ltr">
+      <p className="text-[14px] font-bold text-[var(--text-primary)] leading-relaxed">{question.promptAr}</p>
+      <p className="text-[12px] text-[var(--text-subtle)] font-mono-num text-left" dir="ltr">
         {question.promptEn}
       </p>
 
@@ -329,13 +376,22 @@ function QuestionCard({
         {question.options.map((opt, idx) => {
           const isPicked = selected === idx;
           const isRight = idx === question.correctIndex;
-          let cls = 'bg-[#070b14] border-slate-800 text-slate-200 hover:border-cyan-500/40';
+          let style: React.CSSProperties | undefined;
+          let cls = 'bg-[var(--surface)] border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--surface-muted)]';
+
           if (revealed) {
-            if (isRight) cls = 'bg-emerald-500/20 border-emerald-400/60 text-emerald-100';
-            else if (isPicked && !isRight) cls = 'bg-rose-500/20 border-rose-400/60 text-rose-100';
-            else cls = 'bg-[#070b14] border-slate-800/60 text-slate-500';
+            if (isRight) {
+              style = { backgroundColor: 'var(--pastel-mint)', borderColor: 'var(--pastel-mint-border)', color: 'var(--pastel-mint-accent)' };
+              cls = '';
+            } else if (isPicked && !isRight) {
+              style = { backgroundColor: 'var(--pastel-rose)', borderColor: 'var(--pastel-rose-border)', color: 'var(--pastel-rose-accent)' };
+              cls = '';
+            } else {
+              cls = 'bg-[var(--surface)] border-[var(--border-subtle)] text-[var(--text-subtle)] opacity-70';
+            }
           } else if (isPicked) {
-            cls = 'bg-cyan-500/20 border-cyan-400/60 text-cyan-100';
+            style = { backgroundColor: 'var(--pastel-sky)', borderColor: 'var(--pastel-sky-border)', color: 'var(--pastel-sky-accent)' };
+            cls = '';
           }
 
           return (
@@ -343,22 +399,26 @@ function QuestionCard({
               key={idx}
               type="button"
               onClick={() => onSelect(idx)}
-              className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs font-semibold transition-all cursor-pointer text-right ${cls}`}
+              style={style}
+              className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border text-[12.5px] font-semibold transition-all cursor-pointer text-right ${cls}`}
             >
               <span className="ltr-inline text-left flex-1">{opt}</span>
-              {revealed && isRight && <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />}
-              {revealed && isPicked && !isRight && <XCircle className="w-4 h-4 text-rose-400 shrink-0" />}
+              {revealed && isRight && <CheckCircle2 className="w-4 h-4 shrink-0" />}
+              {revealed && isPicked && !isRight && <XCircle className="w-4 h-4 shrink-0" />}
             </button>
           );
         })}
       </div>
 
       {revealed && (
-        <div className="mt-2 px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700/70 text-xs text-slate-200 leading-relaxed">
-          <strong className="text-cyan-300">التفسير: </strong>
+        <div
+          style={{ backgroundColor: 'var(--surface-muted)' }}
+          className="mt-2 px-3.5 py-2.5 rounded-xl text-[12px] text-[var(--text-primary)] leading-relaxed"
+        >
+          <strong className="font-bold">التفسير: </strong>
           {question.explanationAr}
         </div>
       )}
-    </div>
+    </article>
   );
 }

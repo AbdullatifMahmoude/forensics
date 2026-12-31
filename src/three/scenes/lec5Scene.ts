@@ -2,14 +2,15 @@ import * as THREE from 'three';
 import type { SceneBuilder } from '../../components/ThreeViewport';
 import {
   clearGroup,
+  createClearcoatMaterial,
   createCurveTube,
-  createSamplePhotoTexture,
   createStudioFloor,
   createTextTileTexture,
 } from '../sceneUtils';
+import { createBrushedMetalPBR, createForensicPhotoPBR } from '../pbrTextures';
 
 export const buildLec5Scene: SceneBuilder = (scene, camera, controls, initialParams) => {
-  scene.add(createStudioFloor(12));
+  scene.add(createStudioFloor(12, { volumetricColor: 0x93c5fd }));
   const root = new THREE.Group();
   scene.add(root);
 
@@ -19,7 +20,7 @@ export const buildLec5Scene: SceneBuilder = (scene, camera, controls, initialPar
 
   const setDefaultCamera = (mode: string) => {
     if (mode === 'block') {
-      camera.position.set(0.4, 4.6, 8.2);
+      camera.position.set(0.4, 4.5, 8.2);
       controls.target.set(0.2, 1.4, 0);
     } else {
       camera.position.set(0, 3.8, 7.6);
@@ -29,19 +30,33 @@ export const buildLec5Scene: SceneBuilder = (scene, camera, controls, initialPar
   };
 
   const addBasePhoto = (offsetX = 0) => {
-    const tex = createSamplePhotoTexture('original');
+    const metal = createBrushedMetalPBR('#1f2633', '#3b475c', 41);
+    const photo = createForensicPhotoPBR('original');
     const slab = new THREE.Mesh(
-      new THREE.BoxGeometry(5.8, 3.5, 0.2),
-      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.4 })
+      new THREE.BoxGeometry(5.9, 3.58, 0.24),
+      new THREE.MeshStandardMaterial({
+        map: metal.map,
+        roughnessMap: metal.roughnessMap,
+        bumpMap: metal.bumpMap,
+        bumpScale: 0.02,
+        metalness: 0.78,
+        roughness: 0.3,
+      })
     );
     slab.position.set(offsetX, 1.85, 0);
     root.add(slab);
 
     const face = new THREE.Mesh(
       new THREE.PlaneGeometry(5.55, 3.25),
-      new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5 })
+      new THREE.MeshPhysicalMaterial({
+        map: photo.map,
+        roughnessMap: photo.roughnessMap,
+        roughness: 0.25,
+        clearcoat: 0.85,
+        clearcoatRoughness: 0.08,
+      })
     );
-    face.position.set(offsetX, 1.85, 0.11);
+    face.position.set(offsetX, 1.85, 0.13);
     root.add(face);
   };
 
@@ -52,20 +67,29 @@ export const buildLec5Scene: SceneBuilder = (scene, camera, controls, initialPar
 
     addBasePhoto(-1.25);
 
-    // Source region & cloned region on same image
-    const srcPos = new THREE.Vector3(-2.55, 1.75, 0.22);
-    const dstPos = new THREE.Vector3(0.15, 1.75, 0.22);
+    // Instanced overlapping block grid dots across image
+    const dotGeo = new THREE.BoxGeometry(0.06, 0.06, 0.03);
+    const dotMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.38 });
+    const dots = new THREE.InstancedMesh(dotGeo, dotMat, 48);
+    const dummy = new THREE.Object3D();
+    let di = 0;
+    for (let r = 0; r < 6; r++) {
+      for (let c = 0; c < 8; c++) {
+        dummy.position.set(-3.6 + c * 0.68, 0.65 + r * 0.48, 0.16);
+        dummy.updateMatrix();
+        dots.setMatrixAt(di++, dummy.matrix);
+      }
+    }
+    dots.instanceMatrix.needsUpdate = true;
+    root.add(dots);
+
+    const srcPos = new THREE.Vector3(-2.55, 1.75, 0.24);
+    const dstPos = new THREE.Vector3(0.15, 1.75, 0.24);
 
     const mkPatch = (pos: THREE.Vector3, color: number, rotZ = 0) => {
       const m = new THREE.Mesh(
         new THREE.BoxGeometry(0.92, 1.12, 0.12),
-        new THREE.MeshStandardMaterial({
-          color,
-          emissive: color,
-          emissiveIntensity: 0.35,
-          transparent: true,
-          opacity: 0.62,
-        })
+        createClearcoatMaterial(color, { emissive: color, emissiveIntensity: 0.6, opacity: 0.56 })
       );
       m.position.copy(pos);
       m.rotation.z = rotZ;
@@ -75,27 +99,28 @@ export const buildLec5Scene: SceneBuilder = (scene, camera, controls, initialPar
     mkPatch(srcPos, 0x10b981, 0);
     mkPatch(dstPos, rotated ? 0xf59e0b : 0xf43f5e, rotated ? 0.48 : 0);
 
-    // Sliding overlapping block scanner frame
     scannerBox = new THREE.Mesh(
-      new THREE.BoxGeometry(0.96, 0.96, 0.2),
-      new THREE.MeshBasicMaterial({
-        color: 0x06b6d4,
+      new THREE.BoxGeometry(0.98, 0.98, 0.2),
+      new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: 0x38bdf8,
+        emissiveIntensity: 1.5,
         wireframe: true,
       })
     );
     scannerBox.position.set(-2.55, 1.75, 0.28);
     root.add(scannerBox);
 
-    // Right side: Lexicographically sorted 3D feature vector stack
+    // Lexicographically sorted 3D feature vector stack
     const stackX = 3.25;
     const header = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.75, 0.48),
+      new THREE.PlaneGeometry(1.75, 0.5),
       new THREE.MeshBasicMaterial({
         map: createTextTileTexture(
           rotated ? 'MISS' : 'SORTED',
           rotated ? '#451a03' : '#083344',
           '#f8fafc',
-          rotated ? '#f59e0b' : '#06b6d4',
+          rotated ? '#f59e0b' : '#38bdf8',
           62
         ),
       })
@@ -108,36 +133,40 @@ export const buildLec5Scene: SceneBuilder = (scene, camera, controls, initialPar
       const isPair = (i === 2 || i === 3) && !rotated;
       const bar = new THREE.Mesh(
         new THREE.BoxGeometry(0.6 + v * 1.15, 0.24, 0.28),
-        new THREE.MeshStandardMaterial({
-          color: isPair ? 0xf43f5e : 0x334155,
+        createClearcoatMaterial(isPair ? 0xf43f5e : 0x334155, {
           emissive: isPair ? 0xf43f5e : 0x000000,
-          emissiveIntensity: isPair ? 0.55 : 0,
+          emissiveIntensity: isPair ? 1.45 : 0,
+          roughness: 0.2,
         })
       );
       bar.position.set(stackX, 2.75 - i * 0.42, 0.1);
       root.add(bar);
     });
 
-    // Connection arcs if detected (non-rotated)
     if (!rotated) {
       const arc = createCurveTube(
         new THREE.Vector3(srcPos.x, srcPos.y + 0.62, 0.28),
-        new THREE.Vector3(-1.2, 3.25, 0.9),
+        new THREE.Vector3(-1.2, 3.3, 0.92),
         new THREE.Vector3(dstPos.x, dstPos.y + 0.62, 0.28),
         0xf43f5e,
-        0.04
+        0.04,
+        0.95,
+        1.8
       );
       root.add(arc);
       matchArcs.push(arc);
 
-      const vecArc = createCurveTube(
-        new THREE.Vector3(dstPos.x + 0.5, dstPos.y, 0.26),
-        new THREE.Vector3(1.8, 2.4, 0.75),
-        new THREE.Vector3(stackX - 0.7, 1.7, 0.2),
-        0x06b6d4,
-        0.028
+      root.add(
+        createCurveTube(
+          new THREE.Vector3(dstPos.x + 0.5, dstPos.y, 0.26),
+          new THREE.Vector3(1.8, 2.4, 0.78),
+          new THREE.Vector3(stackX - 0.7, 1.7, 0.2),
+          0x38bdf8,
+          0.028,
+          0.88,
+          1.45
+        )
       );
-      root.add(vecArc);
     }
   };
 
@@ -151,25 +180,25 @@ export const buildLec5Scene: SceneBuilder = (scene, camera, controls, initialPar
 
     addBasePhoto(0);
 
-    // 5 local keypoints on original object (left)
     const srcPts = [
-      new THREE.Vector3(-1.65, 2.25, 0.22),
-      new THREE.Vector3(-1.15, 2.55, 0.22),
-      new THREE.Vector3(-1.35, 1.85, 0.22),
-      new THREE.Vector3(-0.95, 1.55, 0.22),
-      new THREE.Vector3(-1.75, 1.45, 0.22),
+      new THREE.Vector3(-1.65, 2.25, 0.24),
+      new THREE.Vector3(-1.15, 2.55, 0.24),
+      new THREE.Vector3(-1.35, 1.85, 0.24),
+      new THREE.Vector3(-0.95, 1.55, 0.24),
+      new THREE.Vector3(-1.75, 1.45, 0.24),
     ];
 
-    const centerSrc = new THREE.Vector3(-1.35, 1.92, 0.22);
-    const centerDst = new THREE.Vector3(1.45, 1.92, 0.22);
+    const centerSrc = new THREE.Vector3(-1.35, 1.92, 0.24);
+    const centerDst = new THREE.Vector3(1.45, 1.92, 0.24);
 
-    // Translucent Homography transformation plane over target region
+    // Clearcoat translucent Homography transformation plane
     const homPlane = new THREE.Mesh(
       new THREE.PlaneGeometry(1.55 * scaleFactor, 1.65 * scaleFactor),
       new THREE.MeshPhysicalMaterial({
         color: 0xf43f5e,
         transparent: true,
         opacity: 0.22,
+        clearcoat: 1.0,
         side: THREE.DoubleSide,
       })
     );
@@ -177,40 +206,46 @@ export const buildLec5Scene: SceneBuilder = (scene, camera, controls, initialPar
     homPlane.rotation.z = rotRad;
     root.add(homPlane);
 
-    const sphereGeo = new THREE.SphereGeometry(0.11, 20, 20);
-    const srcMat = new THREE.MeshStandardMaterial({
-      color: 0x10b981,
-      emissive: 0x10b981,
-      emissiveIntensity: 0.9,
+    // Instanced blooming keypoint orbs (5 source + 5 matched destination)
+    const kpGeo = new THREE.SphereGeometry(0.11, 20, 20);
+    const kpMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0xffffff,
+      emissiveIntensity: 1.9,
+      roughness: 0.1,
     });
-    const dstMat = new THREE.MeshStandardMaterial({
-      color: 0xf59e0b,
-      emissive: 0xf59e0b,
-      emissiveIntensity: 0.9,
-    });
+    const kpInst = new THREE.InstancedMesh(kpGeo, kpMat, srcPts.length * 2);
+    const dummy = new THREE.Object3D();
+    const col = new THREE.Color();
 
     srcPts.forEach((p, idx) => {
-      const sDot = new THREE.Mesh(sphereGeo, srcMat);
-      sDot.position.copy(p);
-      root.add(sDot);
+      dummy.position.copy(p);
+      dummy.updateMatrix();
+      kpInst.setMatrixAt(idx, dummy.matrix);
+      col.setHex(0x10b981);
+      kpInst.setColorAt(idx, col);
 
-      // Apply 2D rotation + scaling around object center
       const rel = p.clone().sub(centerSrc);
       const rx = (rel.x * Math.cos(rotRad) - rel.y * Math.sin(rotRad)) * scaleFactor;
       const ry = (rel.x * Math.sin(rotRad) + rel.y * Math.cos(rotRad)) * scaleFactor;
-      const dPos = new THREE.Vector3(centerDst.x + rx, centerDst.y + ry, 0.22);
+      const dPos = new THREE.Vector3(centerDst.x + rx, centerDst.y + ry, 0.24);
 
-      const dDot = new THREE.Mesh(sphereGeo, dstMat);
-      dDot.position.copy(dPos);
-      root.add(dDot);
+      dummy.position.copy(dPos);
+      dummy.updateMatrix();
+      kpInst.setMatrixAt(srcPts.length + idx, dummy.matrix);
+      col.setHex(0xfbbf24);
+      kpInst.setColorAt(srcPts.length + idx, col);
 
       const mid = p.clone().lerp(dPos, 0.5);
       mid.z += 0.95 + idx * 0.14;
       mid.y += 0.55;
-      const arc = createCurveTube(p, mid, dPos, 0x06b6d4, 0.024, 0.88);
+      const arc = createCurveTube(p, mid, dPos, 0x38bdf8, 0.025, 0.9, 1.65);
       root.add(arc);
       matchArcs.push(arc);
     });
+    kpInst.instanceMatrix.needsUpdate = true;
+    if (kpInst.instanceColor) kpInst.instanceColor.needsUpdate = true;
+    root.add(kpInst);
   };
 
   const apply = (params: Record<string, unknown>) => {
@@ -234,8 +269,8 @@ export const buildLec5Scene: SceneBuilder = (scene, camera, controls, initialPar
       }
       if (activeMode === 'keypoint') {
         matchArcs.forEach((a, i) => {
-          ((a.material as THREE.MeshStandardMaterial).emissiveIntensity) =
-            0.35 + Math.sin(elapsed * 3.0 + i * 0.6) * 0.25;
+          (a.material as THREE.MeshStandardMaterial).emissiveIntensity =
+            1.15 + Math.sin(elapsed * 3.0 + i * 0.6) * 0.55;
         });
       }
     },
