@@ -391,11 +391,11 @@ export const QUESTION_BANK: ExamQuestion[] = [
     id: 'l3-q10',
     lecture: 3,
     type: 'tf',
-    promptAr: 'يتم تصنيف Resampling Artifacts ضمن الطرق السلبية المعتمدة على التزوير (Forgery-dependent) دائماً.',
+    promptAr: 'تُصنّف آثار إعادة المعاينة (Resampling Artifacts) ضمن الطرق السلبية المستقلة عن نوع التزوير (Forgery-independent).',
     promptEn: 'True/False: Resampling artifacts are classified as Forgery-independent passive cues.',
     options: ['صح (True)', 'خطأ (False)'],
     correctIndex: 0,
-    explanationAr: 'السؤال بالإنجليزية يذكر Forgery-independent وهو الصحيح! Resampling تُعد Forgery-independent لأنها تبحث عن آثار معالجة/تحويل عامة دون افتراض نوع محدد من التزوير، بعكس Splicing و Copy-Move (Forgery-dependent).',
+    explanationAr: 'صحيح؛ تُعد Resampling من الطرق السلبية المستقلة عن نوع التزوير (Forgery-independent) لأنها تكشف آثار معالجة أو تحويل عامة دون افتراض نوع محدد من التلاعب، بعكس Splicing وCopy-Move المصنفتين كـ Forgery-dependent.',
   },
 
   // ======================== LECTURE 4 (10 Qs) ========================
